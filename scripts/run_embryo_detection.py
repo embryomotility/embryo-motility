@@ -1,0 +1,220 @@
+"""
+@name: run_embryo_detection.py
+@description: Runs embryo detection on bright-field microscopy image data using
+a Mask R-CNN-based detector (EmbryoDetector). Detects embryo bounding boxes and
+segmentation masks from the first time-point of an NDTiff image series, saves the
+ROI boxes and masks as .npy files, and writes a color-overlay validation image.
+
+Modes
+-----
+run  : Detect embryos, save ROI/mask arrays and a validation image to disk.
+view : Detect embryos and display the annotated image in an interactive window.
+
+Usage
+-----
+    python run_embryo_detection.py -m run  -d <data_dir> [-c <config.ini>] [-t <image_type>]
+    python run_embryo_detection.py -m view -d <data_dir> [-c <config.ini>] [-t <image_type>]
+
+Environment
+-----------
+EMOTILITY_CFG : Path to the default .ini config file (overridden by -c).
+
+@author: Christopher Brittin
+@email: "cabrittin"+ <at>+ "gmail"+ "."+ "com"
+@date:
+"""
+
+import os
+import sys
+from configparser import ConfigParser,ExtendedInterpolation
+import argparse
+from inspect import getmembers,isfunction
+
+import numpy as np
+import cv2
+
+from embryo_motility import config_parser
+from embryo_motility.dstruct import DataPtr 
+from embryo_motility.imgstruct import NDTiff
+
+from embryo_detection.detector import EmbryoDetector
+
+CFG = os.getenv('EMOTILITY_CFG')
+
+
+def _build_detection_image(img, boxes, masks, scores):
+    """Render detection results as a color-annotated BGR image.
+
+    Converts *img* to an 8-bit BGR array, paints each segmentation mask with a
+    semi-transparent color overlay, and draws a bounding box with a
+    ``<index>: <score>`` label for every detected embryo.
+
+    Parameters
+    ----------
+    img : array-like
+        Source image (grayscale 2-D, or channel-first 3-D with shape
+        ``(1|3, H, W)``).  16-bit inputs are rescaled to [0, 255].
+    boxes : np.ndarray, shape (N, 4)
+        Bounding boxes in ``[x1, y1, x2, y2]`` pixel coordinates.
+    masks : np.ndarray, shape (N, H, W)
+        Binary segmentation masks (1 inside embryo, 0 outside).
+    scores : array-like, length N
+        Detection confidence scores in [0, 1].
+
+    Returns
+    -------
+    display : np.ndarray, shape (H, W, 3), dtype uint8
+        Annotated BGR image suitable for ``cv2.imwrite`` / ``cv2.imshow``.
+    """
+    arr = np.asarray(img)
+    if arr.dtype != np.uint8:
+        arr = (arr / arr.max() * 255).astype(np.uint8) if arr.max() > 0 else arr.astype(np.uint8)
+    if arr.ndim == 2:
+        display = cv2.cvtColor(arr, cv2.COLOR_GRAY2BGR)
+    elif arr.ndim == 3 and arr.shape[0] in (1, 3):
+        arr = arr.transpose(1, 2, 0)
+        display = cv2.cvtColor(arr if arr.shape[2] == 3 else arr[:,:,0],
+                               cv2.COLOR_RGB2BGR if arr.shape[2] == 3 else cv2.COLOR_GRAY2BGR)
+    else:
+        display = arr.copy()
+
+    colors = [(0,255,0),(0,0,255),(255,0,0),(0,255,255),(255,0,255),(255,255,0)]
+    overlay = display.copy()
+    for i, mask in enumerate(masks):
+        color = colors[i % len(colors)]
+        overlay[mask == 1] = color
+    display = cv2.addWeighted(display, 0.6, overlay, 0.4, 0)
+
+    for i, (box, score) in enumerate(zip(boxes, scores)):
+        x1, y1, x2, y2 = box.astype(int)
+        color = colors[i % len(colors)]
+        cv2.rectangle(display, (x1, y1), (x2, y2), color, 2)
+        cv2.putText(display, f'{i}: {score:.2f}', (x1, y1 - 5),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1, cv2.LINE_AA)
+
+    return display
+
+
+def run(args):
+    """Detect embryos and save results to disk.
+
+    Loads the detection model specified in the config, runs inference on the
+    first frame of the first bright-field sub-directory, and writes three
+    output files:
+
+    * ``<data_dir>/<cfg['rois']>`` — bounding boxes as a ``.npy`` array.
+    * ``<data_dir>/<cfg['masks']>`` — segmentation masks as a ``.npy`` array.
+    * ``<data_dir>/<cfg['validation_detection']>`` — annotated BGR image.
+
+    Parameters
+    ----------
+    args : argparse.Namespace
+        Parsed command-line arguments.  Required attributes:
+
+        * ``config`` (str) – path to the ``.ini`` config file.
+        * ``image_type`` (str) – section key within the config (e.g. ``'standard'``).
+        * ``data_dir`` (str) – root data directory containing ``bf_pointer/``.
+    """
+    cfg = config_parser.config(args.config,args.image_type)
+    model_path = config_parser.path_model_detection(cfg)
+    print(f'Loading model path: {model_path}')
+    
+    D = DataPtr(args.data_dir)
+    I = NDTiff(D(0))
+
+    detector = EmbryoDetector(model_path)
+    
+    img = I(0)
+    boxes,masks,scores = detector(img)
+   
+    print(boxes.shape,masks.shape)
+    #Save rois
+    np.save(config_parser.path_rois(cfg,args.data_dir),boxes)
+    print(f"Saved roi detections to: {config_parser.path_rois(cfg,args.data_dir)}")
+
+    #Save masks
+    np.save(config_parser.path_masks(cfg,args.data_dir),masks)
+    print(f"Saved embryo segmentations to: {config_parser.path_masks(cfg,args.data_dir)}")
+    
+    validation_path = config_parser.validation_detection(cfg,args.data_dir)
+    
+    # Make and save image
+    display = _build_detection_image(img, boxes, masks, scores)
+    cv2.imwrite(validation_path, display)
+    print(f"Saved validation to: {validation_path}")
+
+
+def view(args):
+    """Detect embryos and display results in an interactive window.
+
+    Loads the detection model, runs inference on the first frame of the first
+    bright-field sub-directory, and shows the annotated image via
+    ``cv2.imshow``.  Blocks until any key is pressed.
+
+    Parameters
+    ----------
+    args : argparse.Namespace
+        Parsed command-line arguments.  Required attributes:
+
+        * ``config`` (str) – path to the ``.ini`` config file.
+        * ``image_type`` (str) – section key within the config (e.g. ``'standard'``).
+        * ``data_dir`` (str) – root data directory containing ``bf_pointer/``.
+    """
+    cfg = config_parser.config(args.config,args.image_type)
+    
+    D = DataPtr(args.data_dir)
+    I = NDTiff(D(0))
+    
+
+    model_path = config_parser.path_model_detection(cfg)
+    print(f'Loading model path: {model_path}')
+    
+    detector = EmbryoDetector(model_path)
+    
+    img = I(0)
+    boxes,masks,scores = detector(img)
+
+    display = _build_detection_image(img, boxes, masks, scores)
+
+    print(f'Detected {len(scores)} embryos')
+    cv2.imshow('Embryo Detection', display)
+    cv2.waitKey(0)
+    cv2.destroyAllWindows()
+
+
+
+if __name__=="__main__":
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+
+    parser.add_argument('-m','--mode',
+                        action = 'store',
+                        choices = [t for (t,o) in getmembers(sys.modules[__name__]) if isfunction(o)],
+                        required = True, 
+                        help = 'Function call')
+    
+    parser.add_argument('-c','--config',
+                dest = 'config',
+                action = 'store',
+                default = CFG,
+                required = False,
+                help = 'Path to .ini config file')
+    
+    parser.add_argument('-t','--image_type',
+                dest = 'image_type',
+                action = 'store',
+                default = 'standard',
+                required = False,
+                help = 'Imaging type')
+    
+    parser.add_argument('-d','--dir',
+                dest = 'data_dir',
+                action = 'store',
+                default = None,
+                required = True,
+                help = 'Data directory')
+ 
+    args = parser.parse_args()
+    eval(args.mode + '(args)')
+
+
