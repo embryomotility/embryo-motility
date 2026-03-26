@@ -42,6 +42,45 @@ from embryo_detection.detector import EmbryoDetector
 CFG = os.getenv('EMOTILITY_CFG')
 
 
+def _trim_detections(
+        boxes: np.ndarray,
+        masks: np.ndarray,
+        roi_x: int,
+        roi_y: int) -> tuple[np.ndarray, np.ndarray]:
+    """Trim each detection to a fixed (roi_x, roi_y) window from the box's upper-left corner.
+
+    Parameters
+    ----------
+    boxes : np.ndarray, shape (N, 4)
+        Bounding boxes in ``[x1, y1, x2, y2]`` pixel coordinates.
+    masks : np.ndarray, shape (N, H, W)
+        Binary segmentation masks (1 inside embryo, 0 outside).
+    roi_x : int
+        Width of the trimmed ROI.
+    roi_y : int
+        Height of the trimmed ROI.
+
+    Returns
+    -------
+    trimmed_boxes : np.ndarray, shape (N, 4)
+        Boxes with x2/y2 replaced by x1+roi_x, y1+roi_y.
+    trimmed_masks : np.ndarray, shape (N, roi_y, roi_x)
+        Masks cropped to the ROI region for each detection.
+    """
+    trimmed_boxes = []
+    trimmed_masks = []
+    h, w = masks.shape[1], masks.shape[2]
+    for box, mask in zip(boxes, masks):
+        x1, y1 = int(box[0]), int(box[1])
+        x2, y2 = x1 + roi_x, y1 + roi_y
+        trimmed_boxes.append([x1, y1, x2, y2])
+        cropped = np.zeros((roi_y, roi_x), dtype=mask.dtype)
+        cy2, cx2 = min(y2, h), min(x2, w)
+        cropped[:cy2 - y1, :cx2 - x1] = mask[y1:cy2, x1:cx2]
+        trimmed_masks.append(cropped)
+    return np.array(trimmed_boxes, dtype=boxes.dtype), np.array(trimmed_masks, dtype=masks.dtype)
+
+
 def _build_detection_image(
         img: np.ndarray,
         boxes: np.ndarray,
@@ -60,8 +99,8 @@ def _build_detection_image(
         ``(1|3, H, W)``).  16-bit inputs are rescaled to [0, 255].
     boxes : np.ndarray, shape (N, 4)
         Bounding boxes in ``[x1, y1, x2, y2]`` pixel coordinates.
-    masks : np.ndarray, shape (N, H, W)
-        Binary segmentation masks (1 inside embryo, 0 outside).
+    masks : np.ndarray, shape (N, roi_y, roi_x)
+        Binary segmentation masks cropped to each ROI (1 inside embryo, 0 outside).
     scores : np.ndarray, length N
         Detection confidence scores in [0, 1].
 
@@ -84,9 +123,11 @@ def _build_detection_image(
 
     colors = [(0,255,0),(0,0,255),(255,0,0),(0,255,255),(255,0,255),(255,255,0)]
     overlay = display.copy()
-    for i, mask in enumerate(masks):
+    for i, (mask, box) in enumerate(zip(masks, boxes)):
+        x1, y1, x2, y2 = box.astype(int)
         color = colors[i % len(colors)]
-        overlay[mask == 1] = color
+        roi_view = overlay[y1:y2, x1:x2]
+        roi_view[mask[:roi_view.shape[0], :roi_view.shape[1]] == 1] = color
     display = cv2.addWeighted(display, 0.6, overlay, 0.4, 0)
 
     for i, (box, score) in enumerate(zip(boxes, scores)):
@@ -127,6 +168,8 @@ def run(
     """
     cfg = config_parser.config(config, image_type)
     model_path = config_parser.path_model_detection(cfg)
+    (roi_x,roi_y) = config_parser.roi_dims(cfg)
+
     print(f'Loading model path: {model_path}')
 
     D = DataPtr(data_dir)
@@ -136,6 +179,7 @@ def run(
 
     img = I(0)
     boxes,masks,scores = detector(img)
+    boxes,masks = _trim_detections(boxes, masks, roi_x, roi_y)
 
     print(boxes.shape,masks.shape)
     #Save rois
@@ -177,10 +221,10 @@ def view(
         Ignored; absorbs extra arguments from ``argparse.Namespace``.
     """
     cfg = config_parser.config(config, image_type)
+    (roi_x,roi_y) = config_parser.roi_dims(cfg)
 
     D = DataPtr(data_dir)
     I = NDTiff(D(0))
-
 
     model_path = config_parser.path_model_detection(cfg)
     print(f'Loading model path: {model_path}')
@@ -189,6 +233,7 @@ def view(
 
     img = I(0)
     boxes,masks,scores = detector(img)
+    boxes,masks = _trim_detections(boxes, masks, roi_x, roi_y)
 
     display = _build_detection_image(img, boxes, masks, scores)
 

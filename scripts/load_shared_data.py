@@ -43,15 +43,12 @@ def struct_burst_roi(
         data_dir: str,
         **kwargs) -> None:
 
-    cfg = config_parser.config(args.config,args.image_type)
-    model_path = config_parser.path_model_detection(cfg)
-    print(f'Loading model path: {model_path}')
-
-    D = DataPtr(args.data_dir)
+    cfg = config_parser.config(config,image_type)
     rois = np.load(config_parser.path_rois(cfg,data_dir))
     (roi_x,roi_y) = config_parser.roi_dims(cfg)
     masks = np.load(config_parser.path_masks(cfg,data_dir))
 
+    D = DataPtr(data_dir)
     I = NDTiff(D(0))
     n_rois = rois.shape[0]
     n_bursts = len(D)
@@ -78,11 +75,32 @@ def struct_burst_roi(
     print(f'Size of saved data: {zbytes:.2f} GB')
 
 
-def rm_struct_burst_roi(config: str, **kwargs) -> None:
-    cfg = config_parser.config(args.config,args.image_type)
+def rm_struct_burst_roi(
+        config: str,
+        image_type: str,
+        data_dir: str,
+        **kwargs) -> None:
+    
+    cfg = config_parser.config(config,image_type)
     zpath = config_parser.path_tmp_burst_data(cfg)
     os.remove(zpath)
     print(f'Deleted {zpath}')
+
+
+def struct_burst_masks(
+        config: str,
+        image_type: str,
+        data_dir: str,
+        **kwargs) -> None:
+    
+    cfg = config_parser.config(config,image_type)
+    masks = np.load(config_parser.path_masks(cfg,data_dir))
+    mpath = config_parser.path_tmp_masks(cfg)
+    
+    np.save(mpath,masks)
+    print(f'Saved to {mpath}')
+    mbytes = masks.nbytes / (1024)
+    print(f'Size of saved data: {mbytes:.2f} KB')
 
 
 
