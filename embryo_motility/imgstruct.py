@@ -10,7 +10,9 @@ Classes for handling image structures
 import io
 import contextlib
 import numpy as np
-
+import numpy.typing as npt
+from typing import Generator, Any
+    
 from ndstorage import Dataset
 
 def array_16bit_to_8bit(a,display_min=None,display_max=None):
@@ -32,9 +34,12 @@ class NDTiff():
         with contextlib.redirect_stdout(io.StringIO()):
             self.A = Dataset(image_path).as_array()
             if len(self.A.shape) == 4 and self.A.shape[0] == 1:
-                self.A = da.squeeze(self.A,axis=0)
+                self.A = np.squeeze(self.A,axis=0)
             elif len(self.A.shape) == 6:
-                self.A = da.squeeze(self.A,axis=(0,2,3))
+                self.A = np.squeeze(self.A,axis=(0,2,3))
+        
+            self.stack_size = self.A.shape[0]
+            self.shape = (self.A.shape[1],self.A.shape[2])
 
     def __getitem__(self,idx):
         return np.array(self.A[idx,:,:])
@@ -42,22 +47,18 @@ class NDTiff():
     def __call__(self,idx):
         return array_16bit_to_8bit(self[idx])
     
-    def sequence_size(self):
-        return self.A.shape[0]
 
-    def get_stack_size(self):
-        return 1
-
-    def shape(self):
-        return (self.A.shape[1],self.A.shape[2])
-
-    def pxmin(self):
-        return int(self.A[0,:,:].min())
-
-    def pxmax(self):
-        return int(self.A[0,:,:].max())
-
-
+def iter_rois(
+        I : NDTiff, 
+        rois: np.ndarray) -> Generator[tuple[int, int, npt.NDArray[Any]], None, None]:
+    for idx in range(I.stack_size):
+        for rdx,roi in enumerate(rois):
+            #print(roi)
+            col_slice = slice(roi[0],roi[2])
+            row_slice = slice(roi[1],roi[3]) 
+            #print(row_slice,col_slice,I.shape)
+            yield idx,rdx,np.array(I.A[idx,row_slice,col_slice])
+            
 
 
 if __name__=="__main__":
