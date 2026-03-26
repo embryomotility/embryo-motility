@@ -34,7 +34,7 @@ import numpy as np
 import cv2
 
 from embryo_motility import config_parser
-from embryo_motility.dstruct import DataPtr 
+from embryo_motility.dstruct import DataPtr
 from embryo_motility.imgstruct import NDTiff
 
 from embryo_detection.detector import EmbryoDetector
@@ -42,7 +42,11 @@ from embryo_detection.detector import EmbryoDetector
 CFG = os.getenv('EMOTILITY_CFG')
 
 
-def _build_detection_image(img, boxes, masks, scores):
+def _build_detection_image(
+        img: np.ndarray,
+        boxes: np.ndarray,
+        masks: np.ndarray,
+        scores: np.ndarray) -> np.ndarray:
     """Render detection results as a color-annotated BGR image.
 
     Converts *img* to an 8-bit BGR array, paints each segmentation mask with a
@@ -51,14 +55,14 @@ def _build_detection_image(img, boxes, masks, scores):
 
     Parameters
     ----------
-    img : array-like
+    img : np.ndarray
         Source image (grayscale 2-D, or channel-first 3-D with shape
         ``(1|3, H, W)``).  16-bit inputs are rescaled to [0, 255].
     boxes : np.ndarray, shape (N, 4)
         Bounding boxes in ``[x1, y1, x2, y2]`` pixel coordinates.
     masks : np.ndarray, shape (N, H, W)
         Binary segmentation masks (1 inside embryo, 0 outside).
-    scores : array-like, length N
+    scores : np.ndarray, length N
         Detection confidence scores in [0, 1].
 
     Returns
@@ -95,7 +99,11 @@ def _build_detection_image(img, boxes, masks, scores):
     return display
 
 
-def run(args):
+def run(
+        config: str,
+        image_type: str,
+        data_dir: str,
+        **kwargs) -> None:
     """Detect embryos and save results to disk.
 
     Loads the detection model specified in the config, runs inference on the
@@ -108,43 +116,49 @@ def run(args):
 
     Parameters
     ----------
-    args : argparse.Namespace
-        Parsed command-line arguments.  Required attributes:
-
-        * ``config`` (str) – path to the ``.ini`` config file.
-        * ``image_type`` (str) – section key within the config (e.g. ``'standard'``).
-        * ``data_dir`` (str) – root data directory containing ``bf_pointer/``.
+    config : str
+        Path to the ``.ini`` config file.
+    image_type : str
+        Section key within the config (e.g. ``'standard'``).
+    data_dir : str
+        Root data directory containing ``bf_pointer/``.
+    **kwargs
+        Ignored; absorbs extra arguments from ``argparse.Namespace``.
     """
-    cfg = config_parser.config(args.config,args.image_type)
+    cfg = config_parser.config(config, image_type)
     model_path = config_parser.path_model_detection(cfg)
     print(f'Loading model path: {model_path}')
-    
-    D = DataPtr(args.data_dir)
+
+    D = DataPtr(data_dir)
     I = NDTiff(D(0))
 
     detector = EmbryoDetector(model_path)
-    
+
     img = I(0)
     boxes,masks,scores = detector(img)
-   
+
     print(boxes.shape,masks.shape)
     #Save rois
-    np.save(config_parser.path_rois(cfg,args.data_dir),boxes)
-    print(f"Saved roi detections to: {config_parser.path_rois(cfg,args.data_dir)}")
+    np.save(config_parser.path_rois(cfg,data_dir),boxes)
+    print(f"Saved roi detections to: {config_parser.path_rois(cfg,data_dir)}")
 
     #Save masks
-    np.save(config_parser.path_masks(cfg,args.data_dir),masks)
-    print(f"Saved embryo segmentations to: {config_parser.path_masks(cfg,args.data_dir)}")
-    
-    validation_path = config_parser.validation_detection(cfg,args.data_dir)
-    
+    np.save(config_parser.path_masks(cfg,data_dir),masks)
+    print(f"Saved embryo segmentations to: {config_parser.path_masks(cfg,data_dir)}")
+
+    validation_path = config_parser.validation_detection(cfg,data_dir)
+
     # Make and save image
     display = _build_detection_image(img, boxes, masks, scores)
     cv2.imwrite(validation_path, display)
     print(f"Saved validation to: {validation_path}")
 
 
-def view(args):
+def view(
+        config: str,
+        image_type: str,
+        data_dir: str,
+        **kwargs) -> None:
     """Detect embryos and display results in an interactive window.
 
     Loads the detection model, runs inference on the first frame of the first
@@ -153,24 +167,26 @@ def view(args):
 
     Parameters
     ----------
-    args : argparse.Namespace
-        Parsed command-line arguments.  Required attributes:
-
-        * ``config`` (str) – path to the ``.ini`` config file.
-        * ``image_type`` (str) – section key within the config (e.g. ``'standard'``).
-        * ``data_dir`` (str) – root data directory containing ``bf_pointer/``.
+    config : str
+        Path to the ``.ini`` config file.
+    image_type : str
+        Section key within the config (e.g. ``'standard'``).
+    data_dir : str
+        Root data directory containing ``bf_pointer/``.
+    **kwargs
+        Ignored; absorbs extra arguments from ``argparse.Namespace``.
     """
-    cfg = config_parser.config(args.config,args.image_type)
-    
-    D = DataPtr(args.data_dir)
+    cfg = config_parser.config(config, image_type)
+
+    D = DataPtr(data_dir)
     I = NDTiff(D(0))
-    
+
 
     model_path = config_parser.path_model_detection(cfg)
     print(f'Loading model path: {model_path}')
-    
+
     detector = EmbryoDetector(model_path)
-    
+
     img = I(0)
     boxes,masks,scores = detector(img)
 
@@ -190,31 +206,29 @@ if __name__=="__main__":
     parser.add_argument('-m','--mode',
                         action = 'store',
                         choices = [t for (t,o) in getmembers(sys.modules[__name__]) if isfunction(o)],
-                        required = True, 
+                        required = True,
                         help = 'Function call')
-    
+
     parser.add_argument('-c','--config',
                 dest = 'config',
                 action = 'store',
                 default = CFG,
                 required = False,
                 help = 'Path to .ini config file')
-    
+
     parser.add_argument('-t','--image_type',
                 dest = 'image_type',
                 action = 'store',
                 default = 'standard',
                 required = False,
                 help = 'Imaging type')
-    
+
     parser.add_argument('-d','--dir',
                 dest = 'data_dir',
                 action = 'store',
                 default = None,
                 required = True,
                 help = 'Data directory')
- 
+
     args = parser.parse_args()
-    eval(args.mode + '(args)')
-
-
+    eval(args.mode + '(**vars(args))')
