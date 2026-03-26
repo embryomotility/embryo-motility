@@ -11,6 +11,7 @@ Classes for navigating data directory structures
 
 from path import Path
 from natsort import natsorted
+from typing import Generator
 
 class DataPtr:
     def __init__(self,data_path:str) -> None:
@@ -20,9 +21,16 @@ class DataPtr:
                 [item for item in self.bf_path.iterdir() if item.is_dir()],
                 key=lambda x: x.name
                 )
-    
+
     def __call__(self, idx: int) -> str:
         return self.bf_ptr[idx]
+    
+    def __len__(self) -> int:
+        return len(self.bf_ptr)
+
+    def __iter__(self) ->  Generator[str, None, None]:
+        for fpath in self.bf_ptr:
+            yield fpath
 
 
 if __name__=="__main__":
