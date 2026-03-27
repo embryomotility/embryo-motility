@@ -17,12 +17,10 @@ import numpy.lib.format as npf
 import concurrent.futures
 from tqdm import tqdm
 
+import embryo_motility as em
 from embryo_motility import config_parser
 from embryo_motility.dstruct import DataPtr
 from embryo_motility.imgstruct import NDTiff,iter_rois
-
-CFG = os.getenv('EMOTILITY_CFG')
-
 
 def _load_burst(args):
     """Worker: load one burst and extract all ROIs. Module-level for pickling."""
@@ -44,9 +42,9 @@ def struct_burst_roi(
         **kwargs) -> None:
 
     cfg = config_parser.config(config,image_type)
-    rois = np.load(config_parser.path_rois(cfg,data_dir))
+    rois = np.load(em.path_rois(data_dir))
     (roi_x,roi_y) = config_parser.roi_dims(cfg)
-    masks = np.load(config_parser.path_masks(cfg,data_dir))
+    masks = np.load(em.path_masks(data_dir))
 
     D = DataPtr(data_dir)
     I = NDTiff(D(0))
@@ -55,7 +53,7 @@ def struct_burst_roi(
     size_burst = I.stack_size
 
     # Pre-create output directly on /dev/shm as a memmap — no final np.save needed
-    zpath = config_parser.path_tmp_burst_data(cfg)
+    zpath = em.path_tmp_burst_data()
     Z = npf.open_memmap(zpath, mode='w+', dtype=np.uint32,
                         shape=(n_rois, n_bursts, size_burst, roi_y, roi_x))
 
@@ -81,8 +79,7 @@ def rm_struct_burst_roi(
         data_dir: str,
         **kwargs) -> None:
     
-    cfg = config_parser.config(config,image_type)
-    zpath = config_parser.path_tmp_burst_data(cfg)
+    zpath = em.path_tmp_burst_data()
     os.remove(zpath)
     print(f'Deleted {zpath}')
 
@@ -93,32 +90,43 @@ def struct_burst_masks(
         data_dir: str,
         **kwargs) -> None:
     
-    cfg = config_parser.config(config,image_type)
-    masks = np.load(config_parser.path_masks(cfg,data_dir))
-    mpath = config_parser.path_tmp_masks(cfg)
+    masks = np.load(em.path_masks(data_dir))
+    mpath = em.path_tmp_masks()
     
     np.save(mpath,masks)
     print(f'Saved to {mpath}')
     mbytes = masks.nbytes / (1024)
     print(f'Size of saved data: {mbytes:.2f} KB')
 
+def rm_struct_burst_masks(
+        config: str,
+        image_type: str,
+        data_dir: str,
+        **kwargs) -> None:
+    
+    mpath = em.path_tmp_masks()
+    os.remove(mpath) 
+    print(f'Deleted {mpath}')
+
 
 
 
 if __name__=="__main__":
+    MODES = {name: obj for name, obj in getmembers(sys.modules[__name__]) if isfunction(obj)}
+
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
 
     parser.add_argument('-m','--mode',
                         action = 'store',
-                        choices = [t for (t,o) in getmembers(sys.modules[__name__]) if isfunction(o)],
+                        choices = list(MODES.keys()),
                         required = True,
                         help = 'Function call')
 
     parser.add_argument('-c','--config',
                 dest = 'config',
                 action = 'store',
-                default = CFG,
+                default = em.EMOTILITY_CFG,
                 required = False,
                 help = 'Path to .ini config file')
 
@@ -137,6 +145,6 @@ if __name__=="__main__":
                 help = 'Data directory')
 
     args = parser.parse_args()
-    eval(args.mode + '(**vars(args))')
+    MODES[args.mode](**vars(args))
 
 

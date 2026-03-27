@@ -42,7 +42,7 @@ from embryo_motility.imgstruct import NDTiff
 from embryo_detection.detector import EmbryoDetector
 
 
-from embryo_motility import EMOTILITY_CFG
+import embryo_motility as em
 from embryo_motility.logging import update_pipe,setup_logger
 
 
@@ -180,6 +180,7 @@ def run(
     logger.info(f'Loading model path: {model_path}')
 
     D = DataPtr(data_dir)
+    print(D(0)) 
     I = NDTiff(D(0))
 
     detector = EmbryoDetector(model_path)
@@ -191,14 +192,14 @@ def run(
     logger.info(f'Detected {len(scores)} embryos')
     
     #Save rois
-    np.save(config_parser.path_rois(cfg,data_dir),boxes)
-    logger.info(f"Saved roi detections to: {config_parser.path_rois(cfg,data_dir)}")
+    np.save(em.path_rois(data_dir),boxes)
+    logger.info(f"Saved roi detections to: {em.path_rois(data_dir)}")
 
     #Save masks
-    np.save(config_parser.path_masks(cfg,data_dir),masks)
-    logger.info(f"Saved embryo segmentations to: {config_parser.path_masks(cfg,data_dir)}")
+    np.save(em.path_masks(data_dir),masks)
+    logger.info(f"Saved embryo segmentations to: {em.path_masks(data_dir)}")
 
-    validation_path = config_parser.validation_detection(cfg,data_dir)
+    validation_path = em.path_validation_detection(data_dir)
 
     # Make and save image
     display = _build_detection_image(img, boxes, masks, scores)
@@ -268,19 +269,21 @@ def pipe(
     logger.info("Completed.") 
 
 if __name__=="__main__":
+    MODES = {name: obj for name, obj in getmembers(sys.modules[__name__]) if isfunction(obj)}
+
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
 
     parser.add_argument('-m','--mode',
                         action = 'store',
-                        choices = [t for (t,o) in getmembers(sys.modules[__name__]) if isfunction(o)],
+                        choices = list(MODES.keys()),
                         required = True,
                         help = 'Function call')
 
     parser.add_argument('-c','--config',
                 dest = 'config',
                 action = 'store',
-                default = EMOTILITY_CFG,
+                default = em.EMOTILITY_CFG,
                 required = False,
                 help = 'Path to .ini config file')
 
@@ -313,4 +316,4 @@ if __name__=="__main__":
                 help = 'Pipe tag')
 
     args = parser.parse_args()
-    eval(args.mode + '(**vars(args))')
+    MODES[args.mode](**vars(args))

@@ -12,82 +12,113 @@ import sys
 from configparser import ConfigParser,ExtendedInterpolation
 import argparse
 from inspect import getmembers,isfunction
+from typing import Optional
+import logging
 import time
+import pandas as pd
 
 import numpy as np
 
+from pycsvparser import write
+
+import embryo_motility as em
 from embryo_motility import config_parser
 from embryo_motility.dstruct import DataPtr
 from embryo_motility.imgstruct import NDTiff
+from embryo_motility.logging import update_pipe,setup_logger
 
 from embryostage import EmbryoStageClassifier
 
-CFG = os.getenv('EMOTILITY_CFG')
 
 def run(
         config: str,
         image_type: str,
         data_dir: str,
+        logger: Optional[logging.Logger] = None,
         **kwargs) -> None:
-    
+
     cfg = config_parser.config(config, image_type)
     model_checkpoints = config_parser.path_model_stage(cfg)
 
-    bpath = config_parser.path_tmp_burst_data(cfg)
-    mpath = config_parser.path_tmp_masks(cfg)
-    
-    print('Loading data...')
-    t0 = time.perf_counter() 
-    burst_data = np.load(bpath, mmap_mode='r')
-    masks = np.load(mpath) 
-    print(f'Data loaded in {time.perf_counter() - t0:.4f} seconds')
+    if logger is None: logger=setup_logger(data_dir,'embryo-stage')
 
-    print('Reshaping data...')
-    t0 = time.perf_counter() 
+    bpath = em.path_tmp_burst_data()
+    mpath = em.path_tmp_masks()
+
+    logger.info('Loading data...')
+    t0 = time.perf_counter()
+    burst_data = np.load(bpath, mmap_mode='r')
+    masks = np.load(mpath)
+    logger.info(f'Data loaded in {time.perf_counter() - t0:.4f} seconds')
+
+    logger.info('Reshaping data...')
+    t0 = time.perf_counter()
     # Reshape for classifier — it expects list of [n_bursts, T, H, W] per embryo
     bursts_list = [burst_data[i] for i in range(burst_data.shape[0])]
     masks_list = [masks[i] for i in range(masks.shape[0])]
-    print(f'Data reshaped in {time.perf_counter() - t0:.4f} seconds')
+    logger.info(f'Data reshaped in {time.perf_counter() - t0:.4f} seconds')
 
-    
-    print('Initializing classifier...')
-    t0 = time.perf_counter() 
+
+    logger.info('Initializing classifier...')
+    t0 = time.perf_counter()
     classifier = EmbryoStageClassifier(
         resnet_checkpoint   = model_checkpoints[0],
         resnet1d_checkpoint = model_checkpoints[1],
         flag_margin         = 5,
         device              = "auto",
         )
-    print(f'Classifier initialized in {time.perf_counter() - t0:.4f} seconds')
-   
-    
-    print('Predicting embryo stages...')
-    t0 = time.perf_counter() 
-    results = classifier.predict_batch(bursts_list, masks_list)
-    print(f'Predictions performed in {time.perf_counter() - t0:.4f} seconds')
+    logger.info(f'Classifier initialized in {time.perf_counter() - t0:.4f} seconds')
 
+
+    logger.info('Predicting embryo stages...')
+    t0 = time.perf_counter()
+    results = classifier.predict_batch(bursts_list, masks_list)
+    logger.info(f'Predictions performed in {time.perf_counter() - t0:.4f} seconds')
+
+    fold_pred = [['embryo_idx','t_fold_burst','flagged_for_qc']]
     for embryo_idx, result in results.items():
-        print(
-            f"ROI {embryo_idx}: "
-            f"t_fold_burst={result['t_fold_burst']} "
-            f"t_fold_minutes={result['t_fold_minutes']:.1f} "
-            f"flagged={result['flagged_for_qc']}"
-        )
+        fold_pred.append([embryo_idx,result['t_fold_burst'],result['flagged_for_qc']])
+
+    fold_path = em.path_fold_stage(data_dir)
+    write.from_list(fold_path,fold_pred)
+
+    logger.info(f'Saved predicted fold classifcation to {fold_path}')
+
+
+def pipe(
+        config: str,
+        image_type: str,
+        data_dir: str,
+        pipe_log: str,
+        pipe_tag: str,
+        **kwargs) -> None:
+
+    assert pipe_log is not None, "Path to pipe log is not specified, use --pipe_log"
+    assert pipe_tag is not None, "Pipe tag is not specified, use --pipe_tag"
+
+    logger=setup_logger(data_dir,'embryo-stage')
+    logger.info("Initiating...")
+    run(config,image_type,data_dir,logger=logger)
+    update_pipe(pipe_log,pipe_tag,'completed',1)
+    logger.info("Completed.")
+
 
 if __name__=="__main__":
+    MODES = {name: obj for name, obj in getmembers(sys.modules[__name__]) if isfunction(obj)}
+
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
 
     parser.add_argument('-m','--mode',
                         action = 'store',
-                        choices = [t for (t,o) in getmembers(sys.modules[__name__]) if isfunction(o)],
+                        choices = list(MODES.keys()),
                         required = True,
                         help = 'Function call')
 
     parser.add_argument('-c','--config',
                 dest = 'config',
                 action = 'store',
-                default = CFG,
+                default = em.EMOTILITY_CFG,
                 required = False,
                 help = 'Path to .ini config file')
 
@@ -105,7 +136,21 @@ if __name__=="__main__":
                 required = True,
                 help = 'Data directory')
 
+    parser.add_argument('--pipe_log',
+                dest = 'pipe_log',
+                action = 'store',
+                default = None,
+                required = False,
+                help = 'Path to pipe log file.')
+
+    parser.add_argument('--pipe_tag',
+                dest = 'pipe_tag',
+                action = 'store',
+                default = None,
+                required = False,
+                help = 'Pipe tag')
+
     args = parser.parse_args()
-    eval(args.mode + '(**vars(args))')
+    MODES[args.mode](**vars(args))
 
 
