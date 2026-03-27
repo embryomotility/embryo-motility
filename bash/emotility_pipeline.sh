@@ -18,6 +18,7 @@ cwd=$(pwd)
 verbose_mode=false
 output_dir=""
 clean_up=false
+overwrite=false
 root_data=$EMOTILITY_DATA
 pipe_status_file=pipe_status.csv
 
@@ -35,7 +36,7 @@ usage() {
 # Function to handle options and arguments
 handle_options() {
   local parsed
-  parsed=$(getopt -o i:s:d:h --long instrument:,strain:,date:,clean-up,help -- "$@")
+  parsed=$(getopt -o i:s:d:h --long instrument:,strain:,date:,clean-up,overwrite,help -- "$@")
   if [ $? -ne 0 ]; then
     usage
     exit 1
@@ -52,6 +53,8 @@ handle_options() {
         date=$2; shift 2 ;;
       --clean-up)
         clean_up=true; shift ;;
+      --overwrite)
+        overwrite=true; shift ;;
       -h|--help)
         usage; exit 0 ;;
       --)
@@ -60,6 +63,13 @@ handle_options() {
         echo "Invalid option: $1" >&2; exit 1 ;;
     esac
   done
+}
+
+is_complete() {
+    local pipe_status=$1
+    local result
+    result=$(awk -F',' 'NR>0 {print $3}' "$pipe_status" | grep -c '^1$')
+    [ "$result" -gt 0 ]
 }
 
 run_script() {
@@ -85,6 +95,10 @@ data_dir=$root_data/$instrument/$strain/$date
 cd $data_dir
 pipe_status_path=$data_dir/$pipe_status_file
 
-run_script $pipe_status_path embryo-detection embryo_detection -t embryo_bf -d $data_dir -m pipe
+if ! $overwrite && is_complete "$pipe_status_path"; then
+    echo "embryo-detection already completed; skipping...."
+else
+    run_script $pipe_status_path embryo-detection embryo_detection -t embryo_bf -d $data_dir -m pipe
+fi
 
 cd $cwd
