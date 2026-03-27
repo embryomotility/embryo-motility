@@ -1,0 +1,90 @@
+#!/bin/bash
+
+###################################################################
+#Script Name	:                                                                                           
+#Description	: 
+#Args           	:                                                                                           
+#Author       	:Christopher Brittin
+#Date           :2019-12-05                                                
+#Email         	:"cabritin" <at> "gmail." "com"                                          
+
+#Example
+
+###################################################################
+
+
+# Default variable values
+cwd=$(pwd)
+verbose_mode=false
+output_dir=""
+clean_up=false
+root_data=$EMOTILITY_DATA
+pipe_status_file=pipe_status.csv
+
+# Function to display script usage
+usage() {
+ echo "Usage: $0 [OPTIONS]"
+ echo "Options:"
+ echo " -h, --help        Display this help message"
+ #echo " -v, --verbose   Enable verbose mode"
+ echo " -i, --instrument  Specify instrument"
+ echo " -s, --strain      Specify the strain name."
+ echo " -d, --date        Specify date of acquisition. Should be in the form YYYYMMDD"
+}
+
+# Function to handle options and arguments
+handle_options() {
+  local parsed
+  parsed=$(getopt -o i:s:d:h --long instrument:,strain:,date:,clean-up,help -- "$@")
+  if [ $? -ne 0 ]; then
+    usage
+    exit 1
+  fi
+  eval set -- "$parsed"
+
+  while true; do
+    case "$1" in
+      -i|--instrument)
+        instrument=$2; shift 2 ;;
+      -s|--strain)
+        strain=$2; shift 2 ;;
+      -d|--date)
+        date=$2; shift 2 ;;
+      --clean-up)
+        clean_up=true; shift ;;
+      -h|--help)
+        usage; exit 0 ;;
+      --)
+        shift; break ;;
+      *)
+        echo "Invalid option: $1" >&2; exit 1 ;;
+    esac
+  done
+}
+
+run_script() {
+    local pipe_status=$1
+    local name=$2
+    local script=$3
+    
+    awk -F',' -v name="$name" 'BEGIN{OFS=","} $1==name {$2=1} {print}' $pipe_status > tmp && mv tmp $pipe_status
+    
+    "$script" --pipe_log $pipe_status --pipe_tag $name "${@:4}"
+    
+    if [ $? -ne 0 ]; then
+        echo "Script $name failed. Halting pipeline."
+        exit 1
+    fi
+}
+
+
+# Main script execution
+handle_options "$@"
+
+data_dir=$root_data/$instrument/$strain/$date
+cd $data_dir
+pipe_status_path=$data_dir/$pipe_status_file
+
+run_script $pipe_status_path embryo-detection embryo_detection -t embryo_bf -d $data_dir -m pipe
+
+cd $cwd

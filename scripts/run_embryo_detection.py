@@ -1,3 +1,5 @@
+#!/usr/bin/env python3
+
 """
 @name: run_embryo_detection.py
 @description: Runs embryo detection on bright-field microscopy image data using
@@ -29,17 +31,19 @@ import sys
 from configparser import ConfigParser,ExtendedInterpolation
 import argparse
 from inspect import getmembers,isfunction
-
+from typing import Optional
+import logging
 import numpy as np
 import cv2
 
 from embryo_motility import config_parser
 from embryo_motility.dstruct import DataPtr
 from embryo_motility.imgstruct import NDTiff
-
 from embryo_detection.detector import EmbryoDetector
 
-CFG = os.getenv('EMOTILITY_CFG')
+
+from embryo_motility import EMOTILITY_CFG
+from embryo_motility.logging import update_pipe,setup_logger
 
 
 def _trim_detections(
@@ -144,6 +148,7 @@ def run(
         config: str,
         image_type: str,
         data_dir: str,
+        logger: Optional[logging.Logger] = None,
         **kwargs) -> None:
     """Detect embryos and save results to disk.
 
@@ -169,8 +174,10 @@ def run(
     cfg = config_parser.config(config, image_type)
     model_path = config_parser.path_model_detection(cfg)
     (roi_x,roi_y) = config_parser.roi_dims(cfg)
+    
+    if logger is None: logger=setup_logger(data_dir,'embryo-detection')
 
-    print(f'Loading model path: {model_path}')
+    logger.info(f'Loading model path: {model_path}')
 
     D = DataPtr(data_dir)
     I = NDTiff(D(0))
@@ -181,21 +188,22 @@ def run(
     boxes,masks,scores = detector(img)
     boxes,masks = _trim_detections(boxes, masks, roi_x, roi_y)
 
-    print(boxes.shape,masks.shape)
+    logger.info(f'Detected {len(scores)} embryos')
+    
     #Save rois
     np.save(config_parser.path_rois(cfg,data_dir),boxes)
-    print(f"Saved roi detections to: {config_parser.path_rois(cfg,data_dir)}")
+    logger.info(f"Saved roi detections to: {config_parser.path_rois(cfg,data_dir)}")
 
     #Save masks
     np.save(config_parser.path_masks(cfg,data_dir),masks)
-    print(f"Saved embryo segmentations to: {config_parser.path_masks(cfg,data_dir)}")
+    logger.info(f"Saved embryo segmentations to: {config_parser.path_masks(cfg,data_dir)}")
 
     validation_path = config_parser.validation_detection(cfg,data_dir)
 
     # Make and save image
     display = _build_detection_image(img, boxes, masks, scores)
     cv2.imwrite(validation_path, display)
-    print(f"Saved validation to: {validation_path}")
+    logger.info(f"Saved validation to: {validation_path}")
 
 
 def view(
@@ -242,7 +250,22 @@ def view(
     cv2.waitKey(0)
     cv2.destroyAllWindows()
 
-
+def pipe(
+        config: str,
+        image_type: str,
+        data_dir: str,
+        pipe_log: str,
+        pipe_tag: str,
+        **kwargs) -> None:
+    
+    assert pipe_log is not None, "Path to pipe log is not specified, use --pipe_log"
+    assert pipe_tag is not None, "Pipe tag is not specified, use --pipe_tag"
+    
+    logger=setup_logger(data_dir,'embryo-detection')
+    logger.info("Initiating...")
+    run(config,image_type,data_dir,logger=logger) 
+    update_pipe(pipe_log,pipe_tag,'completed',1)
+    logger.info("Completed.") 
 
 if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__,
@@ -257,7 +280,7 @@ if __name__=="__main__":
     parser.add_argument('-c','--config',
                 dest = 'config',
                 action = 'store',
-                default = CFG,
+                default = EMOTILITY_CFG,
                 required = False,
                 help = 'Path to .ini config file')
 
@@ -274,6 +297,20 @@ if __name__=="__main__":
                 default = None,
                 required = True,
                 help = 'Data directory')
+
+    parser.add_argument('--pipe_log',
+                dest = 'pipe_log',
+                action = 'store',
+                default = None,
+                required = False,
+                help = 'Path to pipe log file.')
+
+    parser.add_argument('--pipe_tag',
+                dest = 'pipe_tag',
+                action = 'store',
+                default = None,
+                required = False,
+                help = 'Pipe tag')
 
     args = parser.parse_args()
     eval(args.mode + '(**vars(args))')

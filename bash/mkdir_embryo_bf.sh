@@ -121,7 +121,7 @@ mkdir -p results/motility_fit
 mkdir -p results/pixel_change
 
 mkdir -p validation
-mkdir -p validation/masks
+mkdir -p logs
 
 ln -s $acq_dir acquisition
 
