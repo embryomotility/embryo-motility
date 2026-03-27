@@ -56,7 +56,7 @@ def struct_burst_roi(
 
     # Pre-create output directly on /dev/shm as a memmap — no final np.save needed
     zpath = config_parser.path_tmp_burst_data(cfg)
-    Z = npf.open_memmap(zpath, mode='w+', dtype=np.uint16,
+    Z = npf.open_memmap(zpath, mode='w+', dtype=np.uint32,
                         shape=(n_rois, n_bursts, size_burst, roi_y, roi_x))
 
     n_workers = min(os.cpu_count(), n_bursts)
