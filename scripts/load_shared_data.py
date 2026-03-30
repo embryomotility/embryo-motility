@@ -321,7 +321,7 @@ if __name__=="__main__":
                 dest = 'data_dir',
                 action = 'store',
                 default = None,
-                required = True,
+                required = False,
                 help = 'Data directory')
 
     args = parser.parse_args()

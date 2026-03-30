@@ -1,0 +1,275 @@
+#!/usr/bin/env python3
+
+"""
+@name: run_embryo_hatch.py
+@description: Detects embryo hatch times from proportion pixel change data using
+a pre-trained classifier. For each embryo, applies the classifier to its
+proportion-pixel-change trace and finds the first run of consecutive predicted
+hatch frames. Saves a hatch-index array to disk.
+
+Modes
+-----
+run  : Detect hatch times and save results to disk.
+pipe : Pipeline mode with status logging (writes to pipe_status.csv).
+
+Usage
+-----
+    python run_embryo_hatch.py -m run  -d <data_dir> [-c <config.ini>] [-t <image_type>]
+    python run_embryo_hatch.py -m pipe -d <data_dir> [-c <config.ini>] [-t <image_type>]
+
+Environment
+-----------
+EMOTILITY_CFG : Path to the default .ini config file (overridden by -c).
+
+@author: Christopher Brittin
+@email: "cabrittin"+ <at>+ "gmail"+ "."+ "com"
+@date:
+"""
+
+import sys
+import argparse
+from inspect import getmembers, isfunction
+from pathlib import Path
+from typing import Optional
+import logging
+import pickle
+import numpy as np
+import matplotlib.pyplot as plt
+from tqdm import tqdm
+
+import embryo_motility as em
+from embryo_motility import config_parser
+from embryo_motility.logging import update_pipe, setup_logger
+
+
+def _find_consecutive_ones(arr: np.ndarray, num_ones: int = 5) -> int:
+    """Return the index of the first run of *num_ones* consecutive predicted-hatch frames.
+
+    Parameters
+    ----------
+    arr : np.ndarray, shape (N,)
+        Binary prediction array (1 = hatch, 0 = not hatch).
+    num_ones : int
+        Minimum run length required to call a hatch.
+
+    Returns
+    -------
+    int
+        Index of the first frame in the first qualifying run, or -1 if none found.
+    """
+    template = np.ones(num_ones)
+    for i in range(len(arr) - (num_ones - 1)):
+        if np.all(arr[i:i + num_ones] == template):
+            return i
+    return -1
+
+
+def run(
+        config: str,
+        image_type: str,
+        data_dir: str,
+        logger: Optional[logging.Logger] = None,
+        **kwargs) -> None:
+    """Detect hatch times and save results to disk.
+
+    Loads the hatch classifier and proportion-pixel-change array, runs
+    per-embryo inference, and writes one output file:
+
+    * ``<data_dir>/processing/hatch_index.npy`` — hatch frame index per embryo.
+
+    Parameters
+    ----------
+    config : str
+        Path to the ``.ini`` config file.
+    image_type : str
+        Section key within the config (e.g. ``'embryo_bf'``).
+    data_dir : str
+        Root data directory.
+    **kwargs
+        Ignored; absorbs extra arguments from ``argparse.Namespace``.
+    """
+    cfg = config_parser.config(config, image_type)
+    model_path = config_parser.path_model_hatch(cfg)
+    
+    if logger is None:
+        logger = setup_logger(data_dir, 'embryo-hatch')
+
+    logger.info(f'Loading hatch model: {model_path}')
+    with open(model_path, 'rb') as f:
+        clf = pickle.load(f)
+
+    proportion_path = em.path_pixel_proportion(data_dir)
+    logger.info(f'Loading proportion pixel change: {proportion_path}')
+    P = np.load(proportion_path)  # shape (N_embryos, N_frames)
+    
+    num_embryos = P.shape[0]
+    hatch_idx = np.zeros(num_embryos, dtype=int)
+    
+    print(P.shape)
+    for i in tqdm(range(num_embryos), desc='Hatch::embryos'):
+        pred = clf.predict(P[i].reshape(-1, 1))
+        hatch_idx[i] = _find_consecutive_ones(pred, num_ones=5)
+    
+    print(hatch_idx)
+    fout = em.path_hatch_index(data_dir)
+    np.save(fout, hatch_idx)
+    logger.info(f'Saved hatch index to: {fout}')
+
+
+def plot_hatch_validation(P: np.ndarray, hatch_idx: np.ndarray, plot_path) -> list:
+    """Plot proportion-pixel-change traces with vertical hatch-index markers.
+
+    Parameters
+    ----------
+    P : np.ndarray, shape (N_embryos, N_frames)
+        Proportion pixel change traces.
+    hatch_idx : np.ndarray, shape (N_embryos,)
+        Hatch frame index per embryo (-1 means no hatch detected).
+    plot_path : str or Path
+        Output file path (parent directory is created if needed).
+
+    Returns
+    -------
+    list of Path
+        Paths of saved figures.
+    """
+    rows, cols = 5, 5
+    page_size = rows * cols
+    num_embryos = P.shape[0]
+    plot_path = Path(plot_path)
+    multi_page = num_embryos > page_size
+    saved_paths = []
+
+    for page_num, page_start in enumerate(range(0, num_embryos, page_size)):
+        page_end = min(page_start + page_size, num_embryos)
+        fig, axes = plt.subplots(rows, cols, figsize=(15, 10))
+        axes = axes.flatten()
+
+        for ax in axes:
+            ax.axis('off')
+
+        for i, embryo_idx in enumerate(range(page_start, page_end)):
+            ax = axes[i]
+            ax.axis('on')
+            ax.plot(P[embryo_idx], color='steelblue', linewidth=0.8)
+            hidx = hatch_idx[embryo_idx]
+            if hidx >= 0:
+                ax.axvline(x=hidx, color='red', linewidth=1.5, linestyle='--')
+            ax.set_title(f'Embryo {embryo_idx}  hatch={hidx}', fontsize=7)
+            ax.set_xticks([])
+            ax.set_yticks([])
+
+        plt.tight_layout()
+
+        if multi_page:
+            save_path = plot_path.with_stem(f'{plot_path.stem}_{page_num + 1}')
+        else:
+            save_path = plot_path
+        save_path.parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(save_path)
+        plt.close(fig)
+        saved_paths.append(save_path)
+
+    return saved_paths
+
+
+def view(
+        config: str,
+        image_type: str,
+        data_dir: str,
+        **kwargs) -> None:
+    """Plot proportion-pixel-change traces with hatch-index markers and save figures.
+
+    Loads ``hatch_index.npy`` and ``proportion_pixel_change.npy`` from *data_dir*
+    and writes validation plots to ``<data_dir>/validation/embryo_hatch.png``.
+
+    Parameters
+    ----------
+    config : str
+        Path to the ``.ini`` config file (unused, kept for CLI uniformity).
+    image_type : str
+        Section key within the config (unused, kept for CLI uniformity).
+    data_dir : str
+        Root data directory.
+    **kwargs
+        Ignored.
+    """
+    proportion_path = em.path_pixel_proportion(data_dir)
+    P = np.load(proportion_path)
+
+    hatch_path = em.path_hatch_index(data_dir)
+    hatch_idx = np.load(hatch_path)
+
+    plot_path = em.path_validation_hatch(data_dir)
+    saved_paths = plot_hatch_validation(P, hatch_idx, plot_path)
+    for f in saved_paths:
+        print(f'Saved validation to {f}')
+
+
+def pipe(
+        config: str,
+        image_type: str,
+        data_dir: str,
+        pipe_log: str,
+        pipe_tag: str,
+        **kwargs) -> None:
+
+    assert pipe_log is not None, "Path to pipe log is not specified, use --pipe_log"
+    assert pipe_tag is not None, "Pipe tag is not specified, use --pipe_tag"
+
+    logger = setup_logger(data_dir, 'embryo-hatch')
+    logger.info("Initiating...")
+    run(config, image_type, data_dir, logger=logger)
+    update_pipe(pipe_log, pipe_tag, 'completed', 1)
+    logger.info("Completed.")
+
+
+if __name__ == "__main__":
+    MODES = {name: obj for name, obj in getmembers(sys.modules[__name__]) if isfunction(obj)}
+
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+
+    parser.add_argument('-m', '--mode',
+                        action='store',
+                        choices=list(MODES.keys()),
+                        required=True,
+                        help='Function call')
+
+    parser.add_argument('-c', '--config',
+                dest='config',
+                action='store',
+                default=em.EMOTILITY_CFG,
+                required=False,
+                help='Path to .ini config file')
+
+    parser.add_argument('-t', '--image_type',
+                dest='image_type',
+                action='store',
+                default='standard',
+                required=False,
+                help='Imaging type')
+
+    parser.add_argument('-d', '--dir',
+                dest='data_dir',
+                action='store',
+                default=None,
+                required=True,
+                help='Data directory')
+
+    parser.add_argument('--pipe_log',
+                dest='pipe_log',
+                action='store',
+                default=None,
+                required=False,
+                help='Path to pipe log file.')
+
+    parser.add_argument('--pipe_tag',
+                dest='pipe_tag',
+                action='store',
+                default=None,
+                required=False,
+                help='Pipe tag')
+
+    args = parser.parse_args()
+    MODES[args.mode](**vars(args))

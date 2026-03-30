@@ -24,7 +24,14 @@ DIR_SCHEMA = {
         'masks': 'processing/masks.npy',
         'fold_stage': 'processing/fold_stage.csv',
         'validation_detection': 'validation/embryo_detection.png',
-        'validation_stage': 'validation/embryo_stage.png'
+        'validation_stage': 'validation/embryo_stage.png',
+        'validation_hatch': 'validation/embryo_hatch.png',
+        'pixel_change': 'processing/pixel_change/pixel_change_{:03d}.npy',
+        'pixel_norm': 'processing/pixel_norm/pixel_norm_{:03d}.npy',
+        'pixel_background': 'processing/pixel_background/pixel_background_{:03d}.npy',
+        'pixel_proportion':'processing/proportion_pixel_change.npy',
+        'hatch_index': 'processing/hatch_index.npy',
+        'model_fit': 'processing/model_fit.csv'
         }
 
 
@@ -63,11 +70,37 @@ def path_validation_detection(dir_data: str | Path) -> Path:
 def path_validation_stage(dir_data: str | Path) -> Path:
     return safe_join(dir_data,DIR_SCHEMA['validation_stage'])
 
+def path_validation_hatch(dir_data: str | Path) -> Path:
+    return safe_join(dir_data,DIR_SCHEMA['validation_hatch'])
+
 def path_tmp_burst_data(**args) -> Path:
     return Path(DIR_SCHEMA['tmp_burst_data'])
 
 def path_tmp_masks(**args) -> Path:
     return Path(DIR_SCHEMA['tmp_masks'])
 
+def path_pixel_change(idx: int, dir_data: str | Path) -> Path:
+    fout = safe_join(dir_data,DIR_SCHEMA['pixel_change'].format(idx))
+    fout.parent.mkdir(parents=True, exist_ok=True)
+    return fout
 
+def path_pixel_norm(idx: int, dir_data: str | Path) -> Path:
+    fout = safe_join(dir_data,DIR_SCHEMA['pixel_norm'].format(idx))
+    fout.parent.mkdir(parents=True, exist_ok=True)
+    return fout
 
+def path_pixel_background(idx: int, dir_data: str | Path) -> Path:
+    fout = safe_join(dir_data,DIR_SCHEMA['pixel_background'].format(idx))
+    fout.parent.mkdir(parents=True, exist_ok=True)
+    return fout
+
+def path_pixel_proportion(dir_data: str | Path) -> Path:
+    fout = safe_join(dir_data,DIR_SCHEMA['pixel_proportion'])
+    fout.parent.mkdir(parents=True, exist_ok=True)
+    return fout
+
+def path_hatch_index(dir_data: str | Path) -> Path:
+    return safe_join(dir_data,DIR_SCHEMA['hatch_index'])
+
+def path_model_fit(dir_data: str | Path) -> Path:
+    return safe_join(dir_data,DIR_SCHEMA['model_fit'])
