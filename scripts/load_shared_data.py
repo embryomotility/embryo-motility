@@ -74,6 +74,63 @@ def struct_burst_roi(
     print(f'Size of saved data: {zbytes:.2f} GB')
 
 
+def struct_burst_roi_random(
+        config: str,
+        image_type: str,
+        data_dir: str,
+        num_roi: int = 10,
+        num_burst: int = 181,
+        burst_size: int = 21,
+        H: int = 128,
+        W: int = 128,
+        **kwargs) -> None:
+
+    zpath = em.path_tmp_burst_data()
+    Z = npf.open_memmap(zpath, mode='w+', dtype=np.uint32,
+                        shape=(num_roi, num_burst, burst_size, H, W))
+
+    rng = np.random.default_rng()
+    Z[:] = rng.integers(0, 65536, size=(num_roi, num_burst, burst_size, H, W), dtype=np.uint32)
+
+    Z.flush()
+    print(f'Saved to {zpath}')
+
+    zbytes = Z.nbytes / (1024**3)
+    print(f'Size of saved data: {zbytes:.2f} GB')
+
+
+def struct_burst_roi_linear(
+        config: str,
+        image_type: str,
+        data_dir: str,
+        num_roi: int = 10,
+        num_burst: int = 181,
+        burst_size: int = 21,
+        H: int = 128,
+        W: int = 128,
+        **kwargs) -> None:
+
+    # Build per-pixel increment rate: 10 inside square mask, 1 outside
+    rate = np.ones((H, W), dtype=np.uint32)
+    cy, cx = H // 2, W // 2
+    rate[cy-30:cy+30, cx-30:cx+30] = 10
+
+    # (burst_size, H, W): value at index i = i * rate
+    increments = np.arange(burst_size, dtype=np.uint32)[:, None, None] * rate[None, :, :]
+
+    zpath = em.path_tmp_burst_data()
+    Z = npf.open_memmap(zpath, mode='w+', dtype=np.uint32,
+                        shape=(num_roi, num_burst, burst_size, H, W))
+
+    Z[:] = increments[None, None, :, :, :]
+
+    Z.flush()
+    print(f'Saved to {zpath}')
+
+    zbytes = Z.nbytes / (1024**3)
+    print(f'Size of saved data: {zbytes:.2f} GB')
+
+
 def rm_struct_burst_roi(
         config: str,
         image_type: str,
@@ -98,6 +155,26 @@ def struct_burst_masks(
     print(f'Saved to {mpath}')
     mbytes = masks.nbytes / (1024)
     print(f'Size of saved data: {mbytes:.2f} KB')
+
+def struct_burst_masks_square(
+        config: str,
+        image_type: str,
+        data_dir: str,
+        num_rois: int = 10,
+        H: int = 128,
+        W: int = 128,
+        **kwargs) -> None:
+
+    masks = np.zeros((num_rois, H, W), dtype=bool)
+    cy, cx = H // 2, W // 2
+    masks[:, cy-30:cy+30, cx-30:cx+30] = True
+
+    mpath = em.path_tmp_masks()
+    np.save(mpath, masks)
+    print(f'Saved to {mpath}')
+    mbytes = masks.nbytes / 1024
+    print(f'Size of saved data: {mbytes:.2f} KB')
+
 
 def rm_struct_burst_masks(
         config: str,
