@@ -25,7 +25,7 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Skip header line; columns: acquisition_dir,position,scope,strain,date,data_dir
 tail -n +2 "$csv_file" | while IFS=',' read -r acquisition_dir position scope strain date data_dir; do
     echo "Processing: instrument=$scope strain=$strain date=$data_dir"
-    "$script_dir/emotility_pipeline.sh" -i "$scope" -s "$strain" -d "$data_dir"
+    "$script_dir/emotility_pipeline.sh" -i "$scope" -s "$strain" -d "$data_dir" --overwrite
     if [ $? -ne 0 ]; then
         echo "Pipeline failed for instrument=$scope strain=$strain date=$data_dir. Continuing..."
     fi

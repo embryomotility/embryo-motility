@@ -13,10 +13,13 @@ from path import Path
 from natsort import natsorted
 from typing import Generator
 
+from embryo_motility import path_bf_pointer
+
+
 class DataPtr:
     def __init__(self,data_path:str) -> None:
         self.root = Path(data_path)
-        self.bf_path = self.root / 'bf_pointer'
+        self.bf_path = path_bf_pointer(self.root)
         self.bf_ptr = natsorted(
                 [item for item in self.bf_path.iterdir() if item.is_dir()],
                 key=lambda x: x.name

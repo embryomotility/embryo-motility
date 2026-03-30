@@ -32,7 +32,7 @@ def array_16bit_to_8bit(a,display_min=None,display_max=None):
 class NDTiff():
     def __init__(self,image_path,**kwargs):
         with contextlib.redirect_stdout(io.StringIO()):
-            self.A = Dataset(image_path).as_array()
+            self.A = Dataset(str(image_path)).as_array()
             if len(self.A.shape) == 4 and self.A.shape[0] == 1:
                 self.A = np.squeeze(self.A,axis=0)
             elif len(self.A.shape) == 6:

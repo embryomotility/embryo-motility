@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """
 @name: 
 @description:                  
@@ -9,6 +10,7 @@
 
 import os
 import sys
+from pathlib import Path
 from configparser import ConfigParser,ExtendedInterpolation
 import argparse
 from inspect import getmembers,isfunction
@@ -18,8 +20,9 @@ import time
 import pandas as pd
 
 import numpy as np
+import matplotlib.pyplot as plt
 
-from pycsvparser import write
+from pycsvparser import read,write
 
 import embryo_motility as em
 from embryo_motility import config_parser
@@ -76,14 +79,87 @@ def run(
     logger.info(f'Predictions performed in {time.perf_counter() - t0:.4f} seconds')
 
     fold_pred = [['embryo_idx','t_fold_burst','flagged_for_qc']]
+    
     for embryo_idx, result in results.items():
         fold_pred.append([embryo_idx,result['t_fold_burst'],result['flagged_for_qc']])
 
     fold_path = em.path_fold_stage(data_dir)
     write.from_list(fold_path,fold_pred)
-
     logger.info(f'Saved predicted fold classifcation to {fold_path}')
 
+    fold_pred = read.into_list(fold_path, multi_dim=True)
+    plot_path = em.path_validation_stage(data_dir)
+    saved_paths = plot_stage_validation(burst_data, fold_pred, plot_path)
+    for f in saved_paths: logger.info(f'Saved valdiation to {f}')
+
+
+
+def plot_stage_validation(burst_data, fold_pred, plot_path) -> list:
+    rows, cols = 5, 5
+    page_size = rows * cols
+    entries = fold_pred[1:]
+    plot_path = Path(plot_path)
+    multi_page = len(entries) > page_size
+    saved_paths = []
+
+    for page_num, page_start in enumerate(range(0, len(entries), page_size)):
+        page = entries[page_start:page_start + page_size]
+        fig, axes = plt.subplots(rows, cols, figsize=(12, 12))
+        axes = axes.flatten()
+
+        for ax in axes:
+            ax.axis('off')
+
+        for i, line in enumerate(page):
+            embryo_idx = int(line[0])
+            burst_idx = int(line[1])
+            qc_flag = line[2].strip().lower() == 'true'
+
+            A = burst_data[embryo_idx, burst_idx, 0, :, :]
+
+            ax = axes[i]
+            ax.imshow(A, cmap='gray')
+            ax.set_title(f'Embro Idx: {embryo_idx} Burst: {burst_idx}', fontsize=12)
+            ax.axis('on')
+            ax.set_xticks([])
+            ax.set_yticks([])
+
+            if qc_flag:
+                for spine in ax.spines.values():
+                    spine.set_edgecolor('red')
+                    spine.set_linewidth(3)
+
+        plt.tight_layout()
+
+        if multi_page:
+            save_path = plot_path.with_stem(f'{plot_path.stem}_{page_num + 1}')
+        else:
+            save_path = plot_path
+        save_path.parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(save_path)
+        plt.close(fig)
+        saved_paths.append(save_path)
+
+    return saved_paths
+
+
+def view(
+        config: str,
+        image_type: str,
+        data_dir: str,
+        **kwargs) -> None:
+
+    bpath = em.path_tmp_burst_data()
+    burst_data = np.load(bpath, mmap_mode='r')
+
+    fold_path = em.path_fold_stage(data_dir)
+    fold_pred = read.into_list(fold_path, multi_dim=True)
+
+    plot_path = em.path_validation_stage(data_dir)
+    saved_paths = plot_stage_validation(burst_data, fold_pred, plot_path)
+    
+    for f in saved_paths:
+        print(f'Saved valdiations to {f}')
 
 def pipe(
         config: str,

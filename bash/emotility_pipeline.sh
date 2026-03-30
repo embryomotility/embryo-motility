@@ -95,10 +95,31 @@ data_dir=$root_data/$instrument/$strain/$date
 cd $data_dir
 pipe_status_path=$data_dir/$pipe_status_file
 
+echo "Running embryo-detection..."
 if ! $overwrite && is_complete "$pipe_status_path"; then
     echo "embryo-detection already completed; skipping...."
 else
     run_script $pipe_status_path embryo-detection embryo_detection -t embryo_bf -d $data_dir -m pipe
 fi
+
+echo "Loading burst data to RAM..."
+load_embryo_data_to_ram -d $data_dir -t embryo_bf -m struct_burst_roi
+
+echo "Loading mask data to RAM..."
+load_embryo_data_to_ram -d $data_dir -t embryo_bf -m struct_burst_masks
+
+echo "Running embryo-stage"
+if ! $overwrite && is_complete "$pipe_status_path"; then
+    echo "embryo-stage already completed; skipping...."
+else
+    run_script $pipe_status_path embryo-stage embryo_stage -t embryo_bf -d $data_dir -m pipe
+fi
+
+echo "Deleting burst data from RAM..."
+load_embryo_data_to_ram -d $data_dir -m rm_struct_burst_roi
+
+echo "Deleting mask data from RAM..."
+load_embryo_data_to_ram -d $data_dir -m rm_struct_burst_masks
+
 
 cd $cwd
