@@ -78,10 +78,11 @@ def run(
     results = classifier.predict_batch(bursts_list, masks_list)
     logger.info(f'Predictions performed in {time.perf_counter() - t0:.4f} seconds')
 
-    fold_pred = [['embryo_idx','t_fold_burst','flagged_for_qc']]
+    fold_pred = [['embryo_idx','t_fold_burst','flagged_for_qc', 'corr_t_fold_burst']]
     
     for embryo_idx, result in results.items():
-        fold_pred.append([embryo_idx,result['t_fold_burst'],result['flagged_for_qc']])
+        fold_pred.append([embryo_idx,result['t_fold_burst'],
+                          result['flagged_for_qc'],result['t_fold_burst']])
 
     fold_path = em.path_fold_stage(data_dir)
     write.from_list(fold_path,fold_pred)
@@ -112,7 +113,7 @@ def plot_stage_validation(burst_data, fold_pred, plot_path) -> list:
 
         for i, line in enumerate(page):
             embryo_idx = int(line[0])
-            burst_idx = int(line[1])
+            burst_idx = int(line[3])
             qc_flag = line[2].strip().lower() == 'true'
 
             A = burst_data[embryo_idx, burst_idx, 0, :, :]

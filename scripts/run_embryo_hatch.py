@@ -113,7 +113,10 @@ def run(
     
     print(hatch_idx)
     fout = em.path_hatch_index(data_dir)
-    np.save(fout, hatch_idx)
+    with open(fout, 'w') as f:
+        f.write('embryo_idx,hatch_index,corr_hatch_index\n')
+        for i, idx in enumerate(hatch_idx):
+            f.write(f'{i},{idx},{idx}\n')
     logger.info(f'Saved hatch index to: {fout}')
 
 
@@ -199,7 +202,9 @@ def view(
     P = np.load(proportion_path)
 
     hatch_path = em.path_hatch_index(data_dir)
-    hatch_idx = np.load(hatch_path)
+    with open(hatch_path) as f:
+        next(f)  # skip header
+        hatch_idx = np.array([int(line.split(',')[2]) for line in f])
 
     plot_path = em.path_validation_hatch(data_dir)
     saved_paths = plot_hatch_validation(P, hatch_idx, plot_path)

@@ -30,7 +30,7 @@ DIR_SCHEMA = {
         'pixel_norm': 'processing/pixel_norm/pixel_norm_{:03d}.npy',
         'pixel_background': 'processing/pixel_background/pixel_background_{:03d}.npy',
         'pixel_proportion':'processing/proportion_pixel_change.npy',
-        'hatch_index': 'processing/hatch_index.npy',
+        'hatch_index': 'processing/hatch_index.csv',
         'model_fit': 'processing/model_fit.csv'
         }
 
