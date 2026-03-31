@@ -139,7 +139,7 @@ def proportion_pixel_change(
     
     
     [num_rois,num_bursts,burst_size,H,W] = burst_data.shape
-    P = np.zeros((num_rois,num_bursts*(burst_size-1)))
+    P = np.zeros((num_rois,num_bursts,burst_size-1))
     
     t0 = time.perf_counter()
     
@@ -163,8 +163,10 @@ def proportion_pixel_change(
 def _compute_proportion_pixel_change(idx,data_dir,mask):
     fin = em.path_pixel_change(idx,data_dir)
     A = np.load(fin).astype(np.float32)
-    A = A.reshape(-1, A.shape[-1])  # [num_bursts*(burst_size-1), H*W]
+    num_bursts, burst_size_minus1, dsize = A.shape  # [num_bursts, burst_size-1, H*W]
+    A = A.reshape(-1, dsize)
     P = measure.proportion_pixel_change(A,mask,zthresh=2, num_baseline_frames=100)
+    P = P.reshape(num_bursts, burst_size_minus1)  # [num_bursts, burst_size-1]
     return (idx,P)
 
 

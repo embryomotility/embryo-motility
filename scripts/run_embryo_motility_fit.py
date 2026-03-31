@@ -92,7 +92,9 @@ def run(
 
     hatch_path = em.path_hatch_index(data_dir)
     logger.info(f'Loading hatch index: {hatch_path}')
-    hatch_idx = np.load(hatch_path)  # (N_embryos,) frame index in P
+    hatch_df = pd.read_csv(hatch_path)
+    col = 'corr_hatch_index' if 'corr_hatch_index' in hatch_df.columns else 'hatch_index'
+    hatch_idx = hatch_df[col].to_numpy(dtype=int)  # (N_embryos,) frame index in P
 
     N = P.shape[1] // period  # number of complete bursts
 
@@ -104,13 +106,14 @@ def run(
     FIT_COLS = ['embryo_idx', 'hatch_time', 'A', 'alpha', 'beta', 'B', 'gamma',
                 'T1', 'T2', 'cv0', 'cv1', 'cv2', 'fit_flag']
     rows = []
+    fold_col = 'corr_t_fold_burst' if 'corr_t_fold_burst' in df.columns else 't_fold_burst'
 
     for _, row in df.iterrows():
         if row['flagged_for_qc']:
             continue
 
         idx = int(row['embryo_idx'])
-        fdx = int(row['t_fold_burst']) * period   # fold frame index in P
+        fdx = int(row[fold_col]) * period   # fold frame index in P
         hdx = int(hatch_idx[idx])                  # hatch frame index in P
 
         logger.info(f'Fitting embryo {idx}')

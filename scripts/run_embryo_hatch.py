@@ -98,30 +98,32 @@ def run(
     with open(model_path, 'rb') as f:
         clf = pickle.load(f)
 
-    proportion_path = em.path_pixel_proportion(data_dir)
-    logger.info(f'Loading proportion pixel change: {proportion_path}')
-    P = np.load(proportion_path)  # shape (N_embryos, N_frames) — used only for num_embryos
-
-    num_embryos = P.shape[0]
+    rois_path = em.path_rois(data_dir)
+    logger.info(f'Loading rois: {rois_path}')
+    num_embryos = np.load(rois_path).shape[0]
     hatch_idx = np.zeros(num_embryos, dtype=int)
 
+    burst_size = None
     for i in tqdm(range(num_embryos), desc='Hatch::embryos'):
         norm_path = em.path_pixel_norm(i, data_dir)
-        N = np.load(norm_path).flatten()
-        pred = clf.predict(N.reshape(-1, 1))
+        N = np.load(norm_path)
+        if burst_size is None:
+            num_bursts, burst_size = N.shape  # [num_bursts, burst_size]
+        pred = clf.predict(N.flatten().reshape(-1, 1))
         hatch_idx[i] = _find_consecutive_ones(pred, num_ones=5)
-    
+
     print(hatch_idx)
     fout = em.path_hatch_index(data_dir)
     with open(fout, 'w') as f:
-        f.write('embryo_idx,hatch_index,corr_hatch_index\n')
+        f.write('embryo_idx,hatch_index,corr_hatch_index,hatch_burst_index,corr_hatch_burst_index\n')
         for i, idx in enumerate(hatch_idx):
-            f.write(f'{i},{idx},{idx}\n')
+            hatch_burst_idx = idx // burst_size
+            f.write(f'{i},{idx},{idx},{hatch_burst_idx},{hatch_burst_idx}\n')
     logger.info(f'Saved hatch index to: {fout}')
 
 
-def plot_hatch_validation(P: np.ndarray, hatch_idx: np.ndarray, plot_path) -> list:
-    """Plot proportion-pixel-change traces with vertical hatch-index markers.
+def plot_hatch_validation(P: np.ndarray, hatch_idx: np.ndarray, hatch_burst_idx: np.ndarray, plot_path) -> list:
+    """Plot proportion-pixel-change traces with vertical hatch-index markers and burst images.
 
     Parameters
     ----------
@@ -129,6 +131,8 @@ def plot_hatch_validation(P: np.ndarray, hatch_idx: np.ndarray, plot_path) -> li
         Proportion pixel change traces.
     hatch_idx : np.ndarray, shape (N_embryos,)
         Hatch frame index per embryo (-1 means no hatch detected).
+    hatch_burst_idx : np.ndarray, shape (N_embryos,)
+        Corrected hatch burst index per embryo (corr_hatch_burst_index).
     plot_path : str or Path
         Output file path (parent directory is created if needed).
 
@@ -137,8 +141,11 @@ def plot_hatch_validation(P: np.ndarray, hatch_idx: np.ndarray, plot_path) -> li
     list of Path
         Paths of saved figures.
     """
-    rows, cols = 5, 5
-    page_size = rows * cols
+    burst_data = np.load(em.path_tmp_burst_data(), mmap_mode='r')
+    burst_size = burst_data.shape[2]
+
+    rows, cols_per_embryo = 5, 5
+    page_size = rows * cols_per_embryo
     num_embryos = P.shape[0]
     plot_path = Path(plot_path)
     multi_page = num_embryos > page_size
@@ -146,22 +153,36 @@ def plot_hatch_validation(P: np.ndarray, hatch_idx: np.ndarray, plot_path) -> li
 
     for page_num, page_start in enumerate(range(0, num_embryos, page_size)):
         page_end = min(page_start + page_size, num_embryos)
-        fig, axes = plt.subplots(rows, cols, figsize=(15, 10))
-        axes = axes.flatten()
+        fig, axes = plt.subplots(rows, cols_per_embryo * 2, figsize=(20, 10))
 
-        for ax in axes:
+        for ax in axes.flatten():
             ax.axis('off')
 
         for i, embryo_idx in enumerate(range(page_start, page_end)):
-            ax = axes[i]
-            ax.axis('on')
-            ax.plot(P[embryo_idx], color='steelblue', linewidth=0.8)
+            row = i // cols_per_embryo
+            col_pair = i % cols_per_embryo
+            trace_ax = axes[row, col_pair * 2]
+            img_ax = axes[row, col_pair * 2 + 1]
+
             hidx = hatch_idx[embryo_idx]
+            burst_idx = hatch_burst_idx[embryo_idx]
+
+            trace_start = burst_idx * burst_size
+            trace_ax.axis('on')
+            p = P[embryo_idx,:,:].mean(axis=1)
+            trace_ax.plot(p, color='steelblue', linewidth=0.8)
             if hidx >= 0:
-                ax.axvline(x=hidx, color='red', linewidth=1.5, linestyle='--')
-            ax.set_title(f'Embryo {embryo_idx}  hatch={hidx}', fontsize=7)
-            ax.set_xticks([])
-            ax.set_yticks([])
+                trace_ax.axvline(x=burst_idx, color='red', linewidth=1.5, linestyle='--')
+            trace_ax.set_title(f'Embryo {embryo_idx}  hatch={hidx}', fontsize=7)
+            trace_ax.set_xticks([])
+            trace_ax.set_yticks([])
+            sub_burst_idx = hidx % burst_size 
+            A = burst_data[embryo_idx, burst_idx, sub_burst_idx, :, :]
+            img_ax.axis('on')
+            img_ax.imshow(A, cmap='gray')
+            img_ax.set_title(f'burst={burst_idx}', fontsize=7)
+            img_ax.set_xticks([])
+            img_ax.set_yticks([])
 
         plt.tight_layout()
 
@@ -204,10 +225,12 @@ def view(
     hatch_path = em.path_hatch_index(data_dir)
     with open(hatch_path) as f:
         next(f)  # skip header
-        hatch_idx = np.array([int(line.split(',')[2]) for line in f])
+        rows = [line.split(',') for line in f]
+    hatch_idx = np.array([int(r[2]) for r in rows])
+    hatch_burst_idx = np.array([int(r[4]) for r in rows])
 
     plot_path = em.path_validation_hatch(data_dir)
-    saved_paths = plot_hatch_validation(P, hatch_idx, plot_path)
+    saved_paths = plot_hatch_validation(P, hatch_idx, hatch_burst_idx, plot_path)
     for f in saved_paths:
         print(f'Saved validation to {f}')
 
