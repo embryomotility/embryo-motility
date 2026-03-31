@@ -47,7 +47,7 @@ def _load_burst(args):
     frames = np.array(I.A)          # single dask compute: (size_burst, H, W)
     n_rois = rois.shape[0]
     size_burst = frames.shape[0]
-    result = np.empty((n_rois, size_burst, roi_y, roi_x), dtype=np.uint16)
+    result = np.empty((n_rois, size_burst, roi_y, roi_x), dtype=frames.dtype)
     for rdx, roi in enumerate(rois.astype(int)):
         result[rdx] = frames[:, roi[1]:roi[3], roi[0]:roi[2]]
     return idx, result

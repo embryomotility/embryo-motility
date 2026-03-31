@@ -100,14 +100,15 @@ def run(
 
     proportion_path = em.path_pixel_proportion(data_dir)
     logger.info(f'Loading proportion pixel change: {proportion_path}')
-    P = np.load(proportion_path)  # shape (N_embryos, N_frames)
-    
+    P = np.load(proportion_path)  # shape (N_embryos, N_frames) — used only for num_embryos
+
     num_embryos = P.shape[0]
     hatch_idx = np.zeros(num_embryos, dtype=int)
-    
-    print(P.shape)
+
     for i in tqdm(range(num_embryos), desc='Hatch::embryos'):
-        pred = clf.predict(P[i].reshape(-1, 1))
+        norm_path = em.path_pixel_norm(i, data_dir)
+        N = np.load(norm_path).flatten()
+        pred = clf.predict(N.reshape(-1, 1))
         hatch_idx[i] = _find_consecutive_ones(pred, num_ones=5)
     
     print(hatch_idx)
