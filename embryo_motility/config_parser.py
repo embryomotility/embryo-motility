@@ -43,17 +43,16 @@ def motility_fit_params(ini: str) -> dict:
         dt          – minutes per P-array frame
         fold_time   – reference fold time (minutes)
         cpt_thresh  – minimum time (minutes) for a valid critical point
-        trange      – [t_min, t_max] plot range in minutes
+        trange      – [t_min, t_max] fitting window range in minutes
+        plot_trange – [t_min, t_max] plot display range in minutes
     """
     cfg = config(ini, 'motility_fit')
     return {
-        'dt':         float(cfg['time_sec_resolution']) / 60.,
-        'fold_time':  int(cfg['fold_time_min']),
-        'cpt_thresh': int(cfg['cpt_thresh_min']),
-        'trange':     list(map(int, cfg['fit_time_range'].split(','))),
+        'dt':          float(cfg['minutes_between_bursts']),
+        'fold_time':   int(cfg['fold_time_min']),
+        'cpt_thresh':  int(cfg['cpt_thresh_min']),
+        'trange':      list(map(int, cfg['fit_time_range'].split(','))),
+        'plot_trange': list(map(int, cfg['plot_time_range'].split(','))),
     }
 
-def path_plot_motility_fit(cfg: dict) -> str:
-    """Return the ``plot_motility_fit`` format string from config (contains ``%d``)."""
-    return cfg['plot_motility_fit']
 
