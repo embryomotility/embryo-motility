@@ -79,7 +79,7 @@ run_script() {
     
     awk -F',' -v name="$name" 'BEGIN{OFS=","} $1==name {$2=1} {print}' $pipe_status > tmp && mv tmp $pipe_status
     
-    "$script" --pipe_log $pipe_status --pipe_tag $name "${@:4}"
+    "$script" --pipe_status $pipe_status --pipe_tag $name "${@:4}"
     
     if [ $? -ne 0 ]; then
         echo "Script $name failed. Halting pipeline."
@@ -103,23 +103,45 @@ else
 fi
 
 echo "Loading burst data to RAM..."
-load_embryo_data_to_ram -d $data_dir -t embryo_bf -m struct_burst_roi
+#load_embryo_data_to_ram -d $data_dir -t embryo_bf -m struct_burst_roi
 
 echo "Loading mask data to RAM..."
-load_embryo_data_to_ram -d $data_dir -t embryo_bf -m struct_burst_masks
+#load_embryo_data_to_ram -d $data_dir -t embryo_bf -m struct_burst_masks
 
-echo "Running embryo-stage"
+#echo "Running embryo-stage"
+#if ! $overwrite && is_complete "$pipe_status_path"; then
+#    echo "embryo-stage already completed; skipping...."
+#else
+#    run_script $pipe_status_path embryo-stage embryo_stage -t embryo_bf -d $data_dir -m pipe
+#fi
+
+echo "Running embryo-pixel-change"
 if ! $overwrite && is_complete "$pipe_status_path"; then
-    echo "embryo-stage already completed; skipping...."
+    echo "embryo-pixel-change already completed; skipping...."
 else
-    run_script $pipe_status_path embryo-stage embryo_stage -t embryo_bf -d $data_dir -m pipe
+    run_script $pipe_status_path embryo-pixel-change embryo_pixel_change -t embryo_bf -d $data_dir -m pipe
 fi
 
+echo "Running embryo-hatch"
+if ! $overwrite && is_complete "$pipe_status_path"; then
+    echo "embryo-hatch already completed; skipping...."
+else
+    run_script $pipe_status_path embryo-hatch embryo_hatch -t embryo_bf -d $data_dir -m pipe
+fi
+
+echo "Running embryo-motility-fit"
+if ! $overwrite && is_complete "$pipe_status_path"; then
+    echo "embryo-motility-fit already completed; skipping...."
+else
+    run_script $pipe_status_path embryo-motility-fit embryo_motility_fit -t embryo_bf -d $data_dir -m pipe
+fi
+
+
 echo "Deleting burst data from RAM..."
-load_embryo_data_to_ram -d $data_dir -m rm_struct_burst_roi
+#load_embryo_data_to_ram -d $data_dir -m rm_struct_burst_roi
 
 echo "Deleting mask data from RAM..."
-load_embryo_data_to_ram -d $data_dir -m rm_struct_burst_masks
+#load_embryo_data_to_ram -d $data_dir -m rm_struct_burst_masks
 
 
 cd $cwd

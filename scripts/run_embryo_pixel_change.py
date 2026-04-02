@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """
 @name: 
 @description:                  
@@ -169,6 +170,25 @@ def _compute_proportion_pixel_change(idx,data_dir,mask):
     P = P.reshape(num_bursts, burst_size_minus1)  # [num_bursts, burst_size-1]
     return (idx,P)
 
+def pipe(
+        config: str,
+        image_type: str,
+        data_dir: str,
+        pipe_status: str,
+        pipe_tag: str,
+        **kwargs) -> None:
+
+    assert pipe_status is not None, "Path to pipe status is not specified, use --pipe_status"
+    assert pipe_tag is not None, "Pipe tag is not specified, use --pipe_tag"
+
+    logger=setup_logger(data_dir,'embryo-pixel-change')
+    logger.info("Initiating...")
+    pixel_change(config,image_type,data_dir,logger=logger)
+    proportion_pixel_change(config,image_type,data_dir,logger=logger)
+    update_pipe(pipe_status,pipe_tag,'completed',1)
+    logger.info("Completed.") 
+
+
 
 
 if __name__=="__main__":
@@ -204,12 +224,12 @@ if __name__=="__main__":
                 required = True,
                 help = 'Data directory')
 
-    parser.add_argument('--pipe_log',
-                dest = 'pipe_log',
+    parser.add_argument('--pipe_status',
+                dest = 'pipe_status',
                 action = 'store',
                 default = None,
                 required = False,
-                help = 'Path to pipe log file.')
+                help = 'Path to pipe status file.')
 
     parser.add_argument('--pipe_tag',
                 dest = 'pipe_tag',

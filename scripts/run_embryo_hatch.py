@@ -111,8 +111,7 @@ def run(
             num_bursts, burst_size = N.shape  # [num_bursts, burst_size]
         pred = clf.predict(N.flatten().reshape(-1, 1))
         hatch_idx[i] = _find_consecutive_ones(pred, num_ones=5)
-
-    print(hatch_idx)
+    
     fout = em.path_hatch_index(data_dir)
     with open(fout, 'w') as f:
         f.write('embryo_idx,hatch_index,corr_hatch_index,hatch_burst_index,corr_hatch_burst_index\n')
@@ -198,10 +197,11 @@ def plot_hatch_validation(P: np.ndarray, hatch_idx: np.ndarray, hatch_burst_idx:
     return saved_paths
 
 
-def view(
+def validate(
         config: str,
         image_type: str,
         data_dir: str,
+        logger: Optional[logging.Logger] = None,
         **kwargs) -> None:
     """Plot proportion-pixel-change traces with hatch-index markers and save figures.
 
@@ -219,6 +219,7 @@ def view(
     **kwargs
         Ignored.
     """
+    if logger is None: logger = setup_logger(data_dir, 'embryo-hatch')
     proportion_path = em.path_pixel_proportion(data_dir)
     P = np.load(proportion_path)
 
@@ -232,24 +233,25 @@ def view(
     plot_path = em.path_validation_hatch(data_dir)
     saved_paths = plot_hatch_validation(P, hatch_idx, hatch_burst_idx, plot_path)
     for f in saved_paths:
-        print(f'Saved validation to {f}')
+        logger.info(f'Saved validation to {f}')
 
 
 def pipe(
         config: str,
         image_type: str,
         data_dir: str,
-        pipe_log: str,
+        pipe_status: str,
         pipe_tag: str,
         **kwargs) -> None:
 
-    assert pipe_log is not None, "Path to pipe log is not specified, use --pipe_log"
+    assert pipe_status is not None, "Path to pipe status is not specified, use --pipe_status"
     assert pipe_tag is not None, "Pipe tag is not specified, use --pipe_tag"
 
     logger = setup_logger(data_dir, 'embryo-hatch')
     logger.info("Initiating...")
     run(config, image_type, data_dir, logger=logger)
-    update_pipe(pipe_log, pipe_tag, 'completed', 1)
+    validate(config, image_type, data_dir, logger=logger)
+    update_pipe(pipe_status, pipe_tag, 'completed', 1)
     logger.info("Completed.")
 
 
@@ -286,12 +288,12 @@ if __name__ == "__main__":
                 required=True,
                 help='Data directory')
 
-    parser.add_argument('--pipe_log',
-                dest='pipe_log',
+    parser.add_argument('--pipe_status',
+                dest='pipe_status',
                 action='store',
                 default=None,
                 required=False,
-                help='Path to pipe log file.')
+                help='Path to pipe status file.')
 
     parser.add_argument('--pipe_tag',
                 dest='pipe_tag',

@@ -260,17 +260,17 @@ def pipe(
         config: str,
         image_type: str,
         data_dir: str,
-        pipe_log: str,
+        pipe_status: str,
         pipe_tag: str,
         **kwargs) -> None:
-    
-    assert pipe_log is not None, "Path to pipe log is not specified, use --pipe_log"
+
+    assert pipe_status is not None, "Path to pipe status is not specified, use --pipe_status"
     assert pipe_tag is not None, "Pipe tag is not specified, use --pipe_tag"
-    
+
     logger=setup_logger(data_dir,'embryo-detection')
     logger.info("Initiating...")
-    run(config,image_type,data_dir,logger=logger) 
-    update_pipe(pipe_log,pipe_tag,'completed',1)
+    run(config,image_type,data_dir,logger=logger)
+    update_pipe(pipe_status,pipe_tag,'completed',1)
     logger.info("Completed.") 
 
 if __name__=="__main__":
@@ -306,12 +306,12 @@ if __name__=="__main__":
                 required = True,
                 help = 'Data directory')
 
-    parser.add_argument('--pipe_log',
-                dest = 'pipe_log',
+    parser.add_argument('--pipe_status',
+                dest = 'pipe_status',
                 action = 'store',
                 default = None,
                 required = False,
-                help = 'Path to pipe log file.')
+                help = 'Path to pipe status file.')
 
     parser.add_argument('--pipe_tag',
                 dest = 'pipe_tag',
