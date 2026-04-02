@@ -19,6 +19,8 @@ verbose_mode=false
 output_dir=""
 clean_up=false
 overwrite=false
+post_migration=false
+validation_only=false
 root_data=$EMOTILITY_DATA
 pipe_status_file=pipe_status.csv
 
@@ -31,12 +33,14 @@ usage() {
  echo " -i, --instrument  Specify instrument"
  echo " -s, --strain      Specify the strain name."
  echo " -d, --date        Specify date of acquisition. Should be in the form YYYYMMDD"
+ echo " --post-migration   Only run post-migration steps (pixel-change, fit, summarize, RAM load/unload)"
+ echo " --validation-only  Only run validate functions of detection, stage, and hatch"
 }
 
 # Function to handle options and arguments
 handle_options() {
   local parsed
-  parsed=$(getopt -o i:s:d:h --long instrument:,strain:,date:,clean-up,overwrite,help -- "$@")
+  parsed=$(getopt -o i:s:d:h --long instrument:,strain:,date:,clean-up,overwrite,post-migration,validation-only,help -- "$@")
   if [ $? -ne 0 ]; then
     usage
     exit 1
@@ -55,6 +59,10 @@ handle_options() {
         clean_up=true; shift ;;
       --overwrite)
         overwrite=true; shift ;;
+      --post-migration)
+        post_migration=true; shift ;;
+      --validation-only)
+        validation_only=true; shift ;;
       -h|--help)
         usage; exit 0 ;;
       --)
@@ -95,26 +103,46 @@ data_dir=$root_data/$instrument/$strain/$date
 cd $data_dir
 pipe_status_path=$data_dir/$pipe_status_file
 
+echo "Passing directory through pipe: $data_dir"
+
+if $validation_only; then
+    echo "Running validation only..."
+    embryo_detection -t embryo_bf -d $data_dir -m validate
+    load_embryo_data_to_ram -d $data_dir -t embryo_bf -m struct_burst_roi
+    embryo_stage -t embryo_bf -d $data_dir -m validate
+    embryo_hatch -t embryo_bf -d $data_dir -m validate
+    load_embryo_data_to_ram -d $data_dir -m rm_struct_burst_roi
+    cd $cwd
+    exit 0
+fi
+
+if ! $post_migration; then
 echo "Running embryo-detection..."
 if ! $overwrite && is_complete "$pipe_status_path"; then
     echo "embryo-detection already completed; skipping...."
 else
     run_script $pipe_status_path embryo-detection embryo_detection -t embryo_bf -d $data_dir -m pipe
 fi
+fi
 
+# Claude: post_migration
 echo "Loading burst data to RAM..."
-#load_embryo_data_to_ram -d $data_dir -t embryo_bf -m struct_burst_roi
+load_embryo_data_to_ram -d $data_dir -t embryo_bf -m struct_burst_roi
 
+# Claude: post_migration
 echo "Loading mask data to RAM..."
-#load_embryo_data_to_ram -d $data_dir -t embryo_bf -m struct_burst_masks
+load_embryo_data_to_ram -d $data_dir -t embryo_bf -m struct_burst_masks
 
-#echo "Running embryo-stage"
-#if ! $overwrite && is_complete "$pipe_status_path"; then
-#    echo "embryo-stage already completed; skipping...."
-#else
-#    run_script $pipe_status_path embryo-stage embryo_stage -t embryo_bf -d $data_dir -m pipe
-#fi
+if ! $post_migration; then
+echo "Running embryo-stage"
+if ! $overwrite && is_complete "$pipe_status_path"; then
+    echo "embryo-stage already completed; skipping...."
+else
+    run_script $pipe_status_path embryo-stage embryo_stage -t embryo_bf -d $data_dir -m pipe
+fi
+fi
 
+# Claude: post_migration
 echo "Running embryo-pixel-change"
 if ! $overwrite && is_complete "$pipe_status_path"; then
     echo "embryo-pixel-change already completed; skipping...."
@@ -122,13 +150,16 @@ else
     run_script $pipe_status_path embryo-pixel-change embryo_pixel_change -t embryo_bf -d $data_dir -m pipe
 fi
 
+if ! $post_migration; then
 echo "Running embryo-hatch"
 if ! $overwrite && is_complete "$pipe_status_path"; then
     echo "embryo-hatch already completed; skipping...."
 else
     run_script $pipe_status_path embryo-hatch embryo_hatch -t embryo_bf -d $data_dir -m pipe
 fi
+fi
 
+# Claude: post_migration
 echo "Running embryo-motility-fit"
 if ! $overwrite && is_complete "$pipe_status_path"; then
     echo "embryo-motility-fit already completed; skipping...."
@@ -137,11 +168,23 @@ else
 fi
 
 
-echo "Deleting burst data from RAM..."
-#load_embryo_data_to_ram -d $data_dir -m rm_struct_burst_roi
+# Claude: post_migration
+echo "Running embryo-summarize"
+if ! $overwrite && is_complete "$pipe_status_path"; then
+    echo "embryo-summarize already completed; skipping...."
+else
+    run_script $pipe_status_path embryo-summaryize embryo_summarize -t embryo_bf -d $data_dir -m pipe
+fi
 
+
+# Claude: post_migration
+echo "Deleting burst data from RAM..."
+load_embryo_data_to_ram -d $data_dir -m rm_struct_burst_roi
+
+
+# Claude: post_migration
 echo "Deleting mask data from RAM..."
-#load_embryo_data_to_ram -d $data_dir -m rm_struct_burst_masks
+load_embryo_data_to_ram -d $data_dir -m rm_struct_burst_masks
 
 
 cd $cwd

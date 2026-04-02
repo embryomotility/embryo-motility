@@ -144,11 +144,15 @@ def plot_stage_validation(burst_data, fold_pred, plot_path) -> list:
     return saved_paths
 
 
-def view(
+def validate(
         config: str,
         image_type: str,
         data_dir: str,
+        logger: Optional[logging.Logger] = None,
         **kwargs) -> None:
+
+    if logger is None:
+        logger = setup_logger(data_dir, 'embryo-stage')
 
     bpath = em.path_tmp_burst_data()
     burst_data = np.load(bpath, mmap_mode='r')
@@ -158,9 +162,9 @@ def view(
 
     plot_path = em.path_validation_stage(data_dir)
     saved_paths = plot_stage_validation(burst_data, fold_pred, plot_path)
-    
+
     for f in saved_paths:
-        print(f'Saved valdiations to {f}')
+        logger.info(f'Saved validation to {f}')
 
 def pipe(
         config: str,
@@ -176,6 +180,7 @@ def pipe(
     logger=setup_logger(data_dir,'embryo-stage')
     logger.info("Initiating...")
     run(config,image_type,data_dir,logger=logger)
+    validate(config,image_type,data_dir,logger=logger)
     update_pipe(pipe_status,pipe_tag,'completed',1)
     logger.info("Completed.")
 

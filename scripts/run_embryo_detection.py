@@ -212,16 +212,16 @@ def run(
     logger.info(f"Saved validation to: {validation_path}")
 
 
-def view(
+def validate(
         config: str,
         image_type: str,
         data_dir: str,
+        logger: Optional[logging.Logger] = None,
         **kwargs) -> None:
-    """Detect embryos and display results in an interactive window.
+    """Load saved detection results and write a validation image to disk.
 
-    Loads the detection model, runs inference on the first frame of the first
-    bright-field sub-directory, and shows the annotated image via
-    ``cv2.imshow``.  Blocks until any key is pressed.
+    Reads ``rois.npy`` and ``masks.npy`` from *data_dir*, loads the first
+    image frame, and saves an annotated BGR validation image.
 
     Parameters
     ----------
@@ -234,27 +234,24 @@ def view(
     **kwargs
         Ignored; absorbs extra arguments from ``argparse.Namespace``.
     """
+    if logger is None:
+        logger = setup_logger(data_dir, 'embryo-detection')
+
     cfg = config_parser.config(config, image_type)
-    (roi_x,roi_y) = config_parser.roi_dims(cfg)
+
+    boxes = np.load(em.path_rois(data_dir))
+    masks = np.load(em.path_masks(data_dir))
+    scores = np.ones(len(boxes))
+    logger.info(f'Loaded {len(boxes)} detections from {em.path_rois(data_dir)}')
 
     D = DataPtr(data_dir)
     I = NDTiff(D(0))
-
-    model_path = config_parser.path_model_detection(cfg)
-    print(f'Loading model path: {model_path}')
-
-    detector = EmbryoDetector(model_path)
-
     img = I(0)
-    boxes,masks,scores = detector(img)
-    boxes,masks = _trim_detections(boxes, masks, roi_x, roi_y)
 
     display = _build_detection_image(img, boxes, masks, scores)
-
-    print(f'Detected {len(scores)} embryos')
-    cv2.imshow('Embryo Detection', display)
-    cv2.waitKey(0)
-    cv2.destroyAllWindows()
+    validation_path = em.path_validation_detection(data_dir)
+    cv2.imwrite(validation_path, display)
+    logger.info(f'Saved validation to: {validation_path}')
 
 def pipe(
         config: str,
@@ -270,8 +267,9 @@ def pipe(
     logger=setup_logger(data_dir,'embryo-detection')
     logger.info("Initiating...")
     run(config,image_type,data_dir,logger=logger)
+    validate(config,image_type,data_dir,logger=logger)
     update_pipe(pipe_status,pipe_tag,'completed',1)
-    logger.info("Completed.") 
+    logger.info("Completed.")
 
 if __name__=="__main__":
     MODES = {name: obj for name, obj in getmembers(sys.modules[__name__]) if isfunction(obj)}

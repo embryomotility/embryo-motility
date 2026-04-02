@@ -144,7 +144,7 @@ def pipe(
     assert pipe_status is not None, "Path to pipe status is not specified, use --pipe_status"
     assert pipe_tag is not None, "Pipe tag is not specified, use --pipe_tag"
 
-    logger = setup_logger(data_dir, 'summarize')
+    logger = setup_logger(data_dir, 'embryo-summarize')
     logger.info("Initiating...")
     run(config, image_type, data_dir, logger=logger)
     update_pipe(pipe_status, pipe_tag, 'completed', 1)
