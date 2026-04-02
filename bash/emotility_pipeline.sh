@@ -125,11 +125,9 @@ else
 fi
 fi
 
-# Claude: post_migration
 echo "Loading burst data to RAM..."
 load_embryo_data_to_ram -d $data_dir -t embryo_bf -m struct_burst_roi
 
-# Claude: post_migration
 echo "Loading mask data to RAM..."
 load_embryo_data_to_ram -d $data_dir -t embryo_bf -m struct_burst_masks
 
@@ -142,12 +140,14 @@ else
 fi
 fi
 
-# Claude: post_migration
+
+if ! $post_migration; then
 echo "Running embryo-pixel-change"
 if ! $overwrite && is_complete "$pipe_status_path"; then
     echo "embryo-pixel-change already completed; skipping...."
 else
     run_script $pipe_status_path embryo-pixel-change embryo_pixel_change -t embryo_bf -d $data_dir -m pipe
+fi
 fi
 
 if ! $post_migration; then
@@ -159,7 +159,6 @@ else
 fi
 fi
 
-# Claude: post_migration
 echo "Running embryo-motility-fit"
 if ! $overwrite && is_complete "$pipe_status_path"; then
     echo "embryo-motility-fit already completed; skipping...."
@@ -168,12 +167,11 @@ else
 fi
 
 
-# Claude: post_migration
 echo "Running embryo-summarize"
 if ! $overwrite && is_complete "$pipe_status_path"; then
     echo "embryo-summarize already completed; skipping...."
 else
-    run_script $pipe_status_path embryo-summaryize embryo_summarize -t embryo_bf -d $data_dir -m pipe
+    run_script $pipe_status_path embryo-summarize embryo_summarize -t embryo_bf -d $data_dir -m pipe
 fi
 
 

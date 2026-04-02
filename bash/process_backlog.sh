@@ -2,9 +2,17 @@
 
 ###################################################################
 #Script Name    : process_backlog.sh
-#Description    : Process each dataset in a backlog CSV by passing
-#                 columns to emotility_pipeline.sh
-#Args           : <csv_file>
+#Description    : Batch-processes a list of datasets through the
+#                 embryo motility pipeline in three phases:
+#                 1. Pre-migration pass: runs emotility_pipeline.sh
+#                    --overwrite on each dataset to process raw data.
+#                 2. Migration: runs migrate_old_staging.py on the
+#                    whole CSV to migrate old staging data.
+#                 3. Post-migration pass: runs --post-migration then
+#                    --validation-only on each dataset to finish
+#                    processing and verify results.
+#Args           : <csv_file> — CSV with columns:
+#                 acquisition_dir,position,scope,strain,date,data_dir
 #Author         : Christopher Brittin
 ###################################################################
 
@@ -23,10 +31,27 @@ fi
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Skip header line; columns: acquisition_dir,position,scope,strain,date,data_dir
-tail -n +2 "$csv_file" | while IFS=',' read -r acquisition_dir position scope strain date data_dir; do
+tail -n +2 "$csv_file" | while IFS=',' read -r acquisition_dir position scope strain date data_dir _rest; do
     echo "Processing: instrument=$scope strain=$strain date=$data_dir"
     "$script_dir/emotility_pipeline.sh" -i "$scope" -s "$strain" -d "$data_dir" --overwrite
     if [ $? -ne 0 ]; then
         echo "Pipeline failed for instrument=$scope strain=$strain date=$data_dir. Continuing..."
     fi
 done
+
+python "$script_dir/../scripts/migrate_old_staging.py" "$csv_file"
+
+# Skip header line; columns: acquisition_dir,position,scope,strain,date,data_dir
+tail -n +2 "$csv_file" | while IFS=',' read -r acquisition_dir position scope strain date data_dir _rest; do
+    echo "Processing: instrument=$scope strain=$strain date=$data_dir"
+    "$script_dir/emotility_pipeline.sh" -i "$scope" -s "$strain" -d "$data_dir" --overwrite --post-migration
+    if [ $? -ne 0 ]; then
+        echo "Pipeline failed (post-migration) for instrument=$scope strain=$strain date=$data_dir. Continuing..."
+    fi
+    "$script_dir/emotility_pipeline.sh" -i "$scope" -s "$strain" -d "$data_dir" --overwrite --validation-only
+    if [ $? -ne 0 ]; then
+        echo "Pipeline failed (validation) for instrument=$scope strain=$strain date=$data_dir. Continuing..."
+    fi
+done
+
+

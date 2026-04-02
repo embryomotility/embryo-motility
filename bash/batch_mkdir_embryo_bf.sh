@@ -11,6 +11,6 @@ input="$1"
 script="mkdir_embryo_bf"
 
 # Skip header row
-tail -n +2 "$input" | while IFS=, read -r acquisition_dir position scope strain date; do
-    "$script" -a "$acquisition_dir" -p "$position" -i "$scope" -s "$strain" -d "$date"
+tail -n +2 "$input" | while IFS=, read -r acquisition_dir position scope strain date data_dir _rest; do
+    "$script" -a "$acquisition_dir" -p "$position" -i "$scope" -s "$strain" -d "$data_dir"
 done
