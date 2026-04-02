@@ -14,6 +14,8 @@ from pathlib import Path
 import pandas as pd
 from tqdm import tqdm
 
+from embryo_motility.logging import setup_logger
+
 ROOT = Path("/home/brittinc/bigd1/emotility/data")
 BURST_SIZE = 21
 
@@ -25,23 +27,34 @@ def migrate_row(row: pd.Series, root: Path) -> dict:
     data_dir = row["data_dir"]
 
     summary_path = root / old_data_dir / "summary.csv"
-    processing_dir = root / scope / strain / data_dir / "processing"
+    dataset_dir = root / scope / strain / data_dir
+    processing_dir = dataset_dir / "processing"
     fold_index_path = processing_dir / "fold_stage.csv"
     hatch_index_path = processing_dir / "hatch_index.csv"
 
-    result = {"dataset": str(root / scope / strain / data_dir), "fold": None, "hatch": None}
+    result = {"dataset": str(dataset_dir), "fold": None, "hatch": None}
+
+    log_dir = dataset_dir / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    logger = setup_logger(dataset_dir, "migrate_old_staging")
 
     if not summary_path.exists():
-        tqdm.write(f"  SKIP (no summary.csv): {summary_path}")
+        msg = f"SKIP (no summary.csv): {summary_path}"
+        tqdm.write(f"  {msg}")
+        logger.warning(msg)
         return result
 
     summary = pd.read_csv(summary_path)
 
     # --- fold_index.csv ---
     if "fold" not in summary.columns:
-        tqdm.write(f"  SKIP fold (no 'fold' column): {summary_path}")
+        msg = f"SKIP fold (no 'fold' column): {summary_path}"
+        tqdm.write(f"  {msg}")
+        logger.warning(msg)
     elif not fold_index_path.exists():
-        tqdm.write(f"  SKIP fold (no fold_stage.csv): {fold_index_path}")
+        msg = f"SKIP fold (no fold_stage.csv): {fold_index_path}"
+        tqdm.write(f"  {msg}")
+        logger.warning(msg)
     else:
         fold_index = pd.read_csv(fold_index_path)
         n = min(len(summary), len(fold_index))
@@ -50,18 +63,27 @@ def migrate_row(row: pd.Series, root: Path) -> dict:
         )
         fold_index.to_csv(fold_index_path, index=False)
         result["fold"] = "ok"
+        logger.info(f"Updated fold_stage.csv ({n} rows) from {summary_path}")
 
     # --- hatch_index.csv ---
     if "hatch" not in summary.columns:
-        tqdm.write(f"  SKIP hatch (no 'hatch' column): {summary_path}")
+        msg = f"SKIP hatch (no 'hatch' column): {summary_path}"
+        tqdm.write(f"  {msg}")
+        logger.warning(msg)
     elif not hatch_index_path.exists():
-        tqdm.write(f"  SKIP hatch (no hatch_index.csv): {hatch_index_path}")
+        msg = f"SKIP hatch (no hatch_index.csv): {hatch_index_path}"
+        tqdm.write(f"  {msg}")
+        logger.warning(msg)
     else:
         hatch_index = pd.read_csv(hatch_index_path)
         n = min(len(summary), len(hatch_index))
         hatch_index.loc[:n - 1, "corr_hatch_index"] = summary["hatch"].iloc[:n].values
+        hatch_index.loc[:n - 1, "corr_hatch_burst_index"] = (
+            summary["hatch"].iloc[:n].values // BURST_SIZE
+        )
         hatch_index.to_csv(hatch_index_path, index=False)
         result["hatch"] = "ok"
+        logger.info(f"Updated hatch_index.csv ({n} rows) from {summary_path}")
 
     return result
 
