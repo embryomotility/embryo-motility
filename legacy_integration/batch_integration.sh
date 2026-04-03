@@ -43,12 +43,13 @@ if [ ! -f "$csv_file" ]; then
 fi
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+pipeline_script="$script_dir/../bash/emotility_pipeline.sh"
 
 if [ "$level" -ge 3 ]; then
     # Skip header line; columns: acquisition_dir,position,scope,strain,date,data_dir
     tail -n +2 "$csv_file" | while IFS=',' read -r acquisition_dir position scope strain date data_dir _rest; do
         echo "Processing: instrument=$scope strain=$strain date=$data_dir"
-        "$script_dir/emotility_pipeline.sh" -i "$scope" -s "$strain" -d "$data_dir" --overwrite
+        "$pipeline_script" -i "$scope" -s "$strain" -d "$data_dir" --overwrite
         if [ $? -ne 0 ]; then
             echo "Pipeline failed for instrument=$scope strain=$strain date=$data_dir. Continuing..."
         fi
@@ -63,11 +64,11 @@ if [ "$level" -ge 1 ]; then
     # Skip header line; columns: acquisition_dir,position,scope,strain,date,data_dir
     tail -n +2 "$csv_file" | while IFS=',' read -r acquisition_dir position scope strain date data_dir _rest; do
         echo "Processing: instrument=$scope strain=$strain date=$data_dir"
-        "$script_dir/emotility_pipeline.sh" -i "$scope" -s "$strain" -d "$data_dir" --overwrite --post-migration
+        "$pipeline_script" -i "$scope" -s "$strain" -d "$data_dir" --overwrite --post-migration
         if [ $? -ne 0 ]; then
             echo "Pipeline failed (post-migration) for instrument=$scope strain=$strain date=$data_dir. Continuing..."
         fi
-        "$script_dir/emotility_pipeline.sh" -i "$scope" -s "$strain" -d "$data_dir" --overwrite --validation-only
+        "$pipeline_script" -i "$scope" -s "$strain" -d "$data_dir" --overwrite --validation-only
         if [ $? -ne 0 ]; then
             echo "Pipeline failed (validation) for instrument=$scope strain=$strain date=$data_dir. Continuing..."
         fi
