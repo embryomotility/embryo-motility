@@ -1,11 +1,14 @@
 """
-Migrate staging data from old summary.csv format to new fold_stage.csv and hatch_index.csv.
+Migrate staging data from old summary.csv format to new fold_stage.csv, hatch_index.csv,
+and summary.csv.
 
 For each dataset in the backlog CSV:
-  - Reads fold/hatch from root/acquisition_dir/summary.csv
+  - Reads fold/hatch/discard/flag from root/acquisition_dir/summary.csv
   - Updates corr_t_fold_burst in root/scope/strain/data_dir/processing/fold_stage.csv
     (fold // 21 converts frame index to burst index)
   - Updates corr_hatch_index in root/scope/strain/data_dir/processing/hatch_index.csv
+  - Updates process_discard and analysis_flag in root/scope/strain/data_dir/summary.csv
+    (old row index maps to embryo index in new summary)
 """
 
 import argparse
@@ -32,7 +35,7 @@ def migrate_row(row: pd.Series, root: Path) -> dict:
     fold_index_path = processing_dir / "fold_stage.csv"
     hatch_index_path = processing_dir / "hatch_index.csv"
 
-    result = {"dataset": str(dataset_dir), "fold": None, "hatch": None}
+    result = {"dataset": str(dataset_dir), "fold": None, "hatch": None, "flags": None}
 
     log_dir = dataset_dir / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
@@ -85,6 +88,37 @@ def migrate_row(row: pd.Series, root: Path) -> dict:
         result["hatch"] = "ok"
         logger.info(f"Updated hatch_index.csv ({n} rows) from {summary_path}")
 
+    # --- summary.csv (discard / flag) ---
+    has_discard = "discard" in summary.columns
+    has_flag = "flag" in summary.columns
+    summary_new_path = dataset_dir / "summary.csv"
+
+    if not has_discard and not has_flag:
+        msg = f"SKIP flags (no 'discard' or 'flag' columns): {summary_path}"
+        tqdm.write(f"  {msg}")
+        logger.warning(msg)
+    elif not summary_new_path.exists():
+        msg = f"SKIP flags (no summary.csv): {summary_new_path}"
+        tqdm.write(f"  {msg}")
+        logger.warning(msg)
+    else:
+        new_summary = pd.read_csv(summary_new_path)
+        old_discard = summary["discard"].reset_index(drop=True) if has_discard else None
+        old_flag = summary["flag"].reset_index(drop=True) if has_flag else None
+
+        def _lookup(series, idx):
+            return int(series.iloc[idx]) if series is not None and idx < len(series) else 0
+
+        new_summary["process_discard"] = new_summary["embryo"].apply(
+            lambda idx: _lookup(old_discard, idx)
+        )
+        new_summary["analysis_flag"] = new_summary["embryo"].apply(
+            lambda idx: _lookup(old_flag, idx)
+        )
+        new_summary.to_csv(summary_new_path, index=False)
+        result["flags"] = "ok"
+        logger.info(f"Updated summary.csv flags ({len(new_summary)} rows) from {summary_path}")
+
     return result
 
 
@@ -96,7 +130,8 @@ def main():
     backlog = pd.read_csv(args.backlog_csv)
     print(f"Processing {len(backlog)} datasets from {args.backlog_csv}")
 
-    skipped_fold = skipped_hatch = updated_fold = updated_hatch = 0
+    skipped_fold = skipped_hatch = skipped_flags = 0
+    updated_fold = updated_hatch = updated_flags = 0
 
     for _, row in tqdm(backlog.iterrows(), total=len(backlog), desc="Migrating"):
         res = migrate_row(row, ROOT)
@@ -108,10 +143,15 @@ def main():
             updated_hatch += 1
         else:
             skipped_hatch += 1
+        if res["flags"] == "ok":
+            updated_flags += 1
+        else:
+            skipped_flags += 1
 
     print(f"\nDone.")
     print(f"  fold_stage.csv  — updated: {updated_fold}, skipped: {skipped_fold}")
     print(f"  hatch_index.csv — updated: {updated_hatch}, skipped: {skipped_hatch}")
+    print(f"  summary.csv     — updated: {updated_flags}, skipped: {skipped_flags}")
 
 
 if __name__ == "__main__":

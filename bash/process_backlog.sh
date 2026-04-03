@@ -39,7 +39,7 @@ tail -n +2 "$csv_file" | while IFS=',' read -r acquisition_dir position scope st
     fi
 done
 
-python "$script_dir/../scripts/migrate_old_staging.py" "$csv_file"
+python "$script_dir/../legacy_integration/staging_and_discards.py" "$csv_file"
 
 # Skip header line; columns: acquisition_dir,position,scope,strain,date,data_dir
 tail -n +2 "$csv_file" | while IFS=',' read -r acquisition_dir position scope strain date data_dir _rest; do
