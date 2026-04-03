@@ -102,3 +102,36 @@ source of variation):
 NVIDIA driver, CUDA, and cuDNN versions across runs. Small differences in `rois.npy`
 between old and new pipeline outputs on the same data are expected when the driver stack
 differs, and do not indicate a bug in either codebase.
+
+---
+
+## 4. Gamma motility fit: `max_nfev` increased to prevent spurious fit failures
+
+**Location:** `embryo_motility/models/gamma.py`
+
+**Old behavior:** `curve_fit` was called without an explicit `max_nfev`:
+```python
+return curve_fit(motion_func, time, motion, bounds=bounds)[0]
+```
+
+**New behavior:**
+```python
+return curve_fit(motion_func, time, motion, bounds=bounds, max_nfev=5000)[0]
+```
+
+**Why it matters:** Passing `bounds=` to `curve_fit` forces it to use the Trust Region
+Reflective (TRF) algorithm instead of Levenberg-Marquardt (LM). TRF's default
+`max_nfev = 100 × n_params = 500`, compared to LM's `200 × (n_params + 1) = 1200`.
+
+The new pipeline's `proportion_pixel_change.npy` has small frame-level differences
+relative to the old pipeline (up to ~1.4% on inter-burst transition frames, <0.1% on
+burst means) arising from upstream differences in ROI detection (see §3). These
+differences are visually imperceptible in fit plots but shift the optimizer's trajectory
+enough that TRF requires ~5,000 evaluations to converge — 10× the old default limit.
+With the default limit, `curve_fit` raised `RuntimeError`, which `motion_fit_params`
+silently caught and returned `[0, 0, 0, 0, 0]`, zeroing out all fit parameters and
+critical time points for the affected embryo.
+
+With `max_nfev=5000` the fit converges to parameters indistinguishable from the old
+pipeline (e.g. `[34.30, 1.834, 7.292, 0.473, 0.810]` vs `[34.69, 1.838, 7.309, 0.474,
+0.811]`).

@@ -41,7 +41,7 @@ def motion_fit_params(motion, time=None):
     else:
         time = convert_time(time)
     try:
-        return curve_fit(motion_func, time, motion, bounds=bounds)[0]
+        return curve_fit(motion_func, time, motion, bounds=bounds, max_nfev=5000)[0]
     except RuntimeError:
         return np.array([0, 0, 0, 0, 0])
 
