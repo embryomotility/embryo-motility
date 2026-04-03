@@ -199,20 +199,25 @@ def migrate_row(row: pd.Series, root: Path) -> dict:
                     return 0
                 return _old_val(series, old_idx)
 
-            new_summary["process_discard"] = new_summary["embryo"].apply(
+            new_discard_vals = new_summary["embryo"].apply(
                 lambda eid: _lookup_aligned(eid, old_discard)
             )
-            new_summary["analysis_flag"] = new_summary["embryo"].apply(
+            new_flag_vals = new_summary["embryo"].apply(
                 lambda eid: _lookup_aligned(eid, old_flag)
             )
         else:
             # Positional fallback
-            new_summary["process_discard"] = new_summary["embryo"].apply(
+            new_discard_vals = new_summary["embryo"].apply(
                 lambda idx: _old_val(old_discard, idx)
             )
-            new_summary["analysis_flag"] = new_summary["embryo"].apply(
+            new_flag_vals = new_summary["embryo"].apply(
                 lambda idx: _old_val(old_flag, idx)
             )
+
+        # Apply new values, but preserve existing 1s (already flagged/discarded)
+        for col, vals in [("process_discard", new_discard_vals), ("analysis_flag", new_flag_vals)]:
+            mask = new_summary[col] != 1 if col in new_summary.columns else pd.Series(True, index=new_summary.index)
+            new_summary.loc[mask, col] = vals[mask]
 
         new_summary.to_csv(summary_new_path, index=False)
         result["flags"] = "ok"

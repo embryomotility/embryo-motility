@@ -142,6 +142,31 @@ def build_matched_pairs(
     return matched_pairs, unmatched_a, unmatched_b
 
 
+# ── row filtering ────────────────────────────────────────────────────────────
+
+def _filter_active(rows: dict[int, dict]) -> tuple[dict[int, dict], int]:
+    """
+    Remove rows where process_discard != 0 or analysis_flag != 0.
+    Returns (filtered_rows, n_discarded). Missing columns are treated as 0.
+    """
+    active: dict[int, dict] = {}
+    n_disc = 0
+    for eid, row in rows.items():
+        try:
+            discard = int(row.get('process_discard') or 0)
+        except (ValueError, TypeError):
+            discard = 0
+        try:
+            flag = int(row.get('analysis_flag') or 0)
+        except (ValueError, TypeError):
+            flag = 0
+        if discard == 0 and flag == 0:
+            active[eid] = row
+        else:
+            n_disc += 1
+    return active, n_disc
+
+
 # ── column comparison ─────────────────────────────────────────────────────────
 
 def _to_float(value: str) -> float | None:
@@ -238,6 +263,8 @@ def print_report(
     atol: float,
     col_atol_overrides: dict,
     roi_matched: bool,
+    n_disc_a: int = 0,
+    n_disc_b: int = 0,
 ) -> int:
     """Print comparison report. Returns 0 if all pass, 1 if any fail."""
     only_a_cols = [c for c in cols_a if c not in cols_b and c != 'embryo']
@@ -247,8 +274,10 @@ def print_report(
     print(f"\nFile A: {path_a}")
     print(f"File B: {path_b}")
     print(f"Embryo matching: {match_method}")
+    disc_note = f"  discarded A: {n_disc_a}  discarded B: {n_disc_b}" if (n_disc_a or n_disc_b) else ""
     print(f"Embryos — matched: {len(matched_pairs)}  "
-          f"unmatched A: {len(unmatched_a)}  unmatched B: {len(unmatched_b)}")
+          f"unmatched A: {len(unmatched_a)}  unmatched B: {len(unmatched_b)}"
+          + disc_note)
     print(f"Columns — compared: {len(col_results)}  "
           f"only A: {len(only_a_cols)}  only B: {len(only_b_cols)}")
     tol_note = ', '.join(f"{c}: atol={v}" for c, v in col_atol_overrides.items())
@@ -341,6 +370,9 @@ def run(
     cols_a, rows_a = read_summary(path_a)
     cols_b, rows_b = read_summary(path_b)
 
+    rows_a, n_disc_a = _filter_active(rows_a)
+    rows_b, n_disc_b = _filter_active(rows_b)
+
     matched_pairs, unmatched_a, unmatched_b = build_matched_pairs(
         rows_a, rows_b, rois_a, rois_b, max_dist=max_dist,
     )
@@ -366,6 +398,8 @@ def run(
         col_results,
         rtol, atol, col_atol_overrides,
         roi_matched=(rois_a is not None and rois_b is not None),
+        n_disc_a=n_disc_a,
+        n_disc_b=n_disc_b,
     )
 
 

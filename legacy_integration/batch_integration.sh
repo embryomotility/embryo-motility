@@ -16,7 +16,7 @@
 #Author         : Christopher Brittin
 ###################################################################
 
-level=3
+level=4
 csv_file=""
 
 while [[ $# -gt 0 ]]; do
@@ -45,7 +45,7 @@ fi
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 pipeline_script="$script_dir/../bash/emotility_pipeline.sh"
 
-if [ "$level" -ge 3 ]; then
+if [ "$level" -ge 4 ]; then
     # Skip header line; columns: acquisition_dir,position,scope,strain,date,data_dir
     tail -n +2 "$csv_file" | while IFS=',' read -r acquisition_dir position scope strain date data_dir _rest; do
         echo "Processing: instrument=$scope strain=$strain date=$data_dir"
@@ -56,11 +56,11 @@ if [ "$level" -ge 3 ]; then
     done
 fi
 
-if [ "$level" -ge 2 ]; then
+if [ "$level" -ge 3 ]; then
     python "$script_dir/../legacy_integration/staging_and_discards.py" "$csv_file"
 fi
 
-if [ "$level" -ge 1 ]; then
+if [ "$level" -ge 2 ]; then
     # Skip header line; columns: acquisition_dir,position,scope,strain,date,data_dir
     tail -n +2 "$csv_file" | while IFS=',' read -r acquisition_dir position scope strain date data_dir _rest; do
         echo "Processing: instrument=$scope strain=$strain date=$data_dir"
@@ -68,15 +68,23 @@ if [ "$level" -ge 1 ]; then
         if [ $? -ne 0 ]; then
             echo "Pipeline failed (post-migration) for instrument=$scope strain=$strain date=$data_dir. Continuing..."
         fi
+    	python "$script_dir/../legacy_integration/staging_and_discards.py" "$csv_file"
+    done
+fi
+
+if [ "$level" -ge 1 ]; then
+    python "$script_dir/../legacy_integration/test/batch_summary_replication.py" "$csv_file"
+fi
+
+if [ "$level" -ge 0 ]; then
+    # Skip header line; columns: acquisition_dir,position,scope,strain,date,data_dir
+    tail -n +2 "$csv_file" | while IFS=',' read -r acquisition_dir position scope strain date data_dir _rest; do
+        echo "Processing: instrument=$scope strain=$strain date=$data_dir"
         "$pipeline_script" -i "$scope" -s "$strain" -d "$data_dir" --overwrite --validation-only
         if [ $? -ne 0 ]; then
             echo "Pipeline failed (validation) for instrument=$scope strain=$strain date=$data_dir. Continuing..."
         fi
     done
-fi
-
-if [ "$level" -ge 0 ]; then
-    python "$script_dir/../legacy_integration/test/batch_summary_replication.py" "$csv_file"
 fi
 
 

@@ -113,6 +113,26 @@ def compare_summary(path_a: Path, path_b: Path,
     cols_a, rows_a = read_csv(path_a)
     cols_b, rows_b = read_csv(path_b)
 
+    def _filter_active(rows):
+        active, n_disc = {}, 0
+        for eid, row in rows.items():
+            try:
+                discard = int(row.get('process_discard') or 0)
+            except (ValueError, TypeError):
+                discard = 0
+            try:
+                flag = int(row.get('analysis_flag') or 0)
+            except (ValueError, TypeError):
+                flag = 0
+            if discard == 0 and flag == 0:
+                active[eid] = row
+            else:
+                n_disc += 1
+        return active, n_disc
+
+    rows_a, n_disc_a = _filter_active(rows_a)
+    rows_b, n_disc_b = _filter_active(rows_b)
+
     # Build matched pairs
     if rois_a is not None and rois_b is not None:
         roi_map = match_rois(rois_a, rois_b)
@@ -125,20 +145,21 @@ def compare_summary(path_a: Path, path_b: Path,
         matched_pairs = [(e, e) for e in common_ids]
 
     if not matched_pairs:
-        return None, 'SKIP', 'no embryos matched'
+        return None, 'SKIP', 'SKIP', 'no embryos matched'
 
     unmatched_a = len(rows_a) - len(matched_pairs)
     unmatched_b = len(rows_b) - len(matched_pairs)
 
     common_cols = [c for c in cols_a if c in cols_b and c != 'embryo']
     if not common_cols:
-        return None, 'SKIP', 'no common columns'
+        return None, 'SKIP', 'SKIP', 'no common columns'
 
     col_atol_overrides = {c: TIME_ATOL for c in TIME_COLS if c in common_cols}
 
     n_pass = n_fail = n_scale = n_str_fail = 0
     fail_cols = []
     scale_cols = []
+    time_fail_cols = []
 
     for col in common_cols:
         vals_a = [rows_a[ea][col] for ea, _ in matched_pairs]
@@ -152,6 +173,8 @@ def compare_summary(path_a: Path, path_b: Path,
             if mismatches:
                 n_str_fail += 1
                 fail_cols.append(f"{col}(str:{mismatches})")
+                if col in TIME_COLS:
+                    time_fail_cols.append(col)
             else:
                 n_pass += 1
             continue
@@ -175,6 +198,8 @@ def compare_summary(path_a: Path, path_b: Path,
             n_fail += 1
             max_diff = float(np.abs(fa_arr - fb_arr).max())
             fail_cols.append(f"{col}(Δ{max_diff:.3g})")
+            if col in TIME_COLS:
+                time_fail_cols.append(col)
 
     total_fail = n_fail + n_str_fail
     comparable = n_pass + total_fail
@@ -192,10 +217,13 @@ def compare_summary(path_a: Path, path_b: Path,
         parts.append(f"cols only-A:{only_a} only-B:{only_b}")
     if unmatched_a or unmatched_b:
         parts.append(f"unmatched embryos A:{unmatched_a} B:{unmatched_b}")
+    if n_disc_a or n_disc_b:
+        parts.append(f"discarded A:{n_disc_a} B:{n_disc_b}")
 
     detail = " | ".join(parts) if parts else "all comparable cols match"
-    status = 'FAIL' if total_fail > 0 else 'PASS'
-    return score, status, detail
+    max_status = 'FAIL' if total_fail > 0 else 'PASS'
+    min_status = 'FAIL' if time_fail_cols else 'PASS'
+    return score, max_status, min_status, detail
 
 
 def main():
@@ -212,12 +240,13 @@ def main():
 
     backlog = pd.read_csv(args.backlog_csv)
     n_pass = n_fail = n_skip = 0
+    n_min_pass = n_min_fail = 0
     any_fail = False
 
     print(f"Comparing {len(backlog)} datasets  "
           f"rtol={args.rtol}  atol={args.atol}  scale-ratio={args.scale_ratio}\n")
-    print(f"  {'Dataset':<45}  {'Score':>6}  {'Status':<6}  Detail")
-    print("  " + "─" * 100)
+    print(f"  {'Dataset':<45}  {'Score':>6}  {'Min Status':<12}  {'Max Status':<12}  Detail")
+    print("  " + "─" * 110)
 
     for _, row in backlog.iterrows():
         dataset_dir = args.root / row['scope'] / row['strain'] / row['data_dir']
@@ -233,7 +262,8 @@ def main():
             if not path_b.exists():
                 missing.append('new summary.csv')
             score_str = '   ---'
-            tag = f"{SKIP_COLOR}SKIP  {RESET}"
+            min_tag = f"{SKIP_COLOR}SKIP      {RESET}"
+            max_tag = f"{SKIP_COLOR}SKIP      {RESET}"
             detail = "missing: " + ", ".join(missing)
             n_skip += 1
         else:
@@ -245,32 +275,40 @@ def main():
                 rois_a = rois_b = None  # both must be present
 
             try:
-                score, status, detail = compare_summary(
+                score, max_status, min_status, detail = compare_summary(
                     path_a, path_b, args.rtol, args.atol, args.scale_ratio,
                     rois_a=rois_a, rois_b=rois_b,
                 )
             except Exception as e:
-                score, status, detail = None, 'SKIP', f"error: {e}"
+                score, max_status, min_status, detail = None, 'SKIP', 'SKIP', f"error: {e}"
 
-            if status == 'PASS':
-                score_str = f"{score:>5.1%}" if score is not None else '   ---'
-                tag = f"{PASS_COLOR}PASS  {RESET}"
+            score_str = f"{score:>5.1%}" if score is not None else '   ---'
+
+            if max_status == 'PASS':
+                max_tag = f"{PASS_COLOR}PASS      {RESET}"
                 n_pass += 1
-            elif status == 'FAIL':
-                score_str = f"{score:>5.1%}" if score is not None else '   ---'
-                tag = f"{FAIL_COLOR}FAIL  {RESET}"
+            elif max_status == 'FAIL':
+                max_tag = f"{FAIL_COLOR}FAIL      {RESET}"
                 n_fail += 1
                 any_fail = True
             else:
-                score_str = '   ---'
-                tag = f"{SKIP_COLOR}SKIP  {RESET}"
+                max_tag = f"{SKIP_COLOR}SKIP      {RESET}"
                 n_skip += 1
 
-        print(f"  {label:<45}  {score_str}  [{tag}]  {detail}")
+            if min_status == 'PASS':
+                min_tag = f"{PASS_COLOR}PASS      {RESET}"
+                n_min_pass += 1
+            else:
+                min_tag = f"{FAIL_COLOR}FAIL      {RESET}"
+                n_min_fail += 1
 
-    print("\n" + "  " + "─" * 100)
+        print(f"  {label:<45}  {score_str}  [{min_tag}]  [{max_tag}]  {detail}")
+
+    print("\n" + "  " + "─" * 110)
     overall = f"{FAIL_COLOR}FAIL{RESET}" if any_fail else f"{PASS_COLOR}PASS{RESET}"
-    print(f"  [{overall}]  pass={n_pass}  fail={n_fail}  skip={n_skip}\n")
+    print(f"  Max [{overall}]  pass={n_pass}  fail={n_fail}  skip={n_skip}")
+    min_overall = f"{FAIL_COLOR}FAIL{RESET}" if n_min_fail > 0 else f"{PASS_COLOR}PASS{RESET}"
+    print(f"  Min [{min_overall}]  pass={n_min_pass}  fail={n_min_fail}\n")
 
     sys.exit(1 if any_fail else 0)
 

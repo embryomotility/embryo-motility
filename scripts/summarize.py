@@ -119,7 +119,7 @@ def run(
             'cv1': fit_row['cv1'],
             'cv2': fit_row['cv2'],
             'process_discard': 0,
-            'analysis_flag': 0,
+            'analysis_flag': int(fit_row['fit_flag']) if 'fit_flag' in fit_row.index else 0,
         })
 
     summary = pd.DataFrame(rows, columns=[
