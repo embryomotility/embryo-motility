@@ -43,7 +43,6 @@ def migrate_row(row: pd.Series, root: Path) -> dict:
 
     if not summary_path.exists():
         msg = f"SKIP (no summary.csv): {summary_path}"
-        tqdm.write(f"  {msg}")
         logger.warning(msg)
         return result
 
@@ -52,11 +51,9 @@ def migrate_row(row: pd.Series, root: Path) -> dict:
     # --- fold_index.csv ---
     if "fold" not in summary.columns:
         msg = f"SKIP fold (no 'fold' column): {summary_path}"
-        tqdm.write(f"  {msg}")
         logger.warning(msg)
     elif not fold_index_path.exists():
         msg = f"SKIP fold (no fold_stage.csv): {fold_index_path}"
-        tqdm.write(f"  {msg}")
         logger.warning(msg)
     else:
         fold_index = pd.read_csv(fold_index_path)
@@ -71,11 +68,9 @@ def migrate_row(row: pd.Series, root: Path) -> dict:
     # --- hatch_index.csv ---
     if "hatch" not in summary.columns:
         msg = f"SKIP hatch (no 'hatch' column): {summary_path}"
-        tqdm.write(f"  {msg}")
         logger.warning(msg)
     elif not hatch_index_path.exists():
         msg = f"SKIP hatch (no hatch_index.csv): {hatch_index_path}"
-        tqdm.write(f"  {msg}")
         logger.warning(msg)
     else:
         hatch_index = pd.read_csv(hatch_index_path)
@@ -95,11 +90,9 @@ def migrate_row(row: pd.Series, root: Path) -> dict:
 
     if not has_discard and not has_flag:
         msg = f"SKIP flags (no 'discard' or 'flag' columns): {summary_path}"
-        tqdm.write(f"  {msg}")
         logger.warning(msg)
     elif not summary_new_path.exists():
         msg = f"SKIP flags (no summary.csv): {summary_new_path}"
-        tqdm.write(f"  {msg}")
         logger.warning(msg)
     else:
         new_summary = pd.read_csv(summary_new_path)

@@ -29,8 +29,13 @@ def setup_logger(data_dir: str | Path, script_name: str):
     logger.setLevel(logging.INFO)
     fmt = logging.Formatter(LOG_FMT)
     
-    for handler in [logging.FileHandler(log_file), logging.StreamHandler()]:
-        handler.setFormatter(fmt)
-        logger.addHandler(handler)
+    file_handler = logging.FileHandler(log_file)
+    file_handler.setFormatter(fmt)
+    logger.addHandler(file_handler)
+
+    stream_handler = logging.StreamHandler()
+    stream_handler.setFormatter(fmt)
+    stream_handler.setLevel(logging.WARNING)
+    logger.addHandler(stream_handler)
     return logger
 
