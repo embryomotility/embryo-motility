@@ -112,9 +112,6 @@ def run(
     fold_col = 'corr_t_fold_burst' if 'corr_t_fold_burst' in df.columns else 't_fold_burst'
 
     for _, row in df.iterrows():
-        if row['flagged_for_qc']:
-            continue
-
         idx = int(row['embryo_idx'])
         fdx = int(row[fold_col])   # fold frame index in P
         hdx = int(hatch_idx[idx])  # hatch frame index in P

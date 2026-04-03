@@ -108,10 +108,8 @@ echo "Passing directory through pipe: $data_dir"
 if $validation_only; then
     echo "Running validation only..."
     embryo_detection -t embryo_bf -d $data_dir -m validate
-    load_embryo_data_to_ram -d $data_dir -t embryo_bf -m struct_burst_roi
     embryo_stage -t embryo_bf -d $data_dir -m validate
     embryo_hatch -t embryo_bf -d $data_dir -m validate
-    load_embryo_data_to_ram -d $data_dir -m rm_struct_burst_roi
     cd $cwd
     exit 0
 fi
