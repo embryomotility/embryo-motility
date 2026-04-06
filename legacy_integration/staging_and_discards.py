@@ -78,7 +78,7 @@ def migrate_row(row: pd.Series, root: Path) -> dict:
     strain = row["strain"]
     data_dir = row["data_dir"]
 
-    summary_path = root / old_data_dir / "summary.csv"
+    summary_path = root / "archive" / old_data_dir / "summary.csv"
     dataset_dir = root / scope / strain / data_dir
     processing_dir = dataset_dir / "processing"
     fold_index_path = processing_dir / "fold_stage.csv"
@@ -97,7 +97,7 @@ def migrate_row(row: pd.Series, root: Path) -> dict:
     summary = pd.read_csv(summary_path)
 
     # --- ROI alignment ---
-    old_rois_path = root / old_data_dir / "processing" / "rois.npy"
+    old_rois_path = root / "archive" / old_data_dir / "processing" / "rois.npy"
     new_rois_path = processing_dir / "rois.npy"
 
     old_to_new: dict[int, int] | None = None

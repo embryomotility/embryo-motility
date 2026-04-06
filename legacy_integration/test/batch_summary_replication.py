@@ -252,7 +252,7 @@ def main():
         dataset_dir = args.root / row['scope'] / row['strain'] / row['data_dir']
         label = f"{row['scope']}/{row['strain']}/{row['data_dir']}"
 
-        path_a = args.root / row['old_data_dir'] / 'summary.csv'
+        path_a = args.root / 'archive' / row['old_data_dir'] / 'summary.csv'
         path_b = dataset_dir / 'summary.csv'
 
         if not path_a.exists() or not path_b.exists():
@@ -267,7 +267,7 @@ def main():
             detail = "missing: " + ", ".join(missing)
             n_skip += 1
         else:
-            rois_a_path = args.root / row['old_data_dir'] / 'processing' / 'rois.npy'
+            rois_a_path = args.root / 'archive' / row['old_data_dir'] / 'processing' / 'rois.npy'
             rois_b_path = dataset_dir / 'processing' / 'rois.npy'
             rois_a = np.load(rois_a_path) if rois_a_path.exists() else None
             rois_b = np.load(rois_b_path) if rois_b_path.exists() else None
