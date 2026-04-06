@@ -36,6 +36,7 @@ clean_up=false
 root_acq=$EMOTILITY_ACQ
 root_data=$EMOTILITY_DATA
 pipe_status=$EMOTILITY_MAT/pipe_status.csv
+pipe_tag="embryo_bf"
 
 # Function to display script usage
 usage() {
@@ -111,6 +112,14 @@ mkdir -p $data_dir
 cd $data_dir
 
 cp $pipe_status .
+
+cat > .pipetags <<EOF
+tags = ["${pipe_tag}"]
+instrument = "${instrument}"
+strain = "${strain}"
+date = "${date}"
+control = 0
+EOF
 
 mkdir -p processing
 mkdir -p processing/pixel_change
