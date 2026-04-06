@@ -114,7 +114,7 @@ cd $data_dir
 cp $pipe_status .
 
 cat > .pipetags <<EOF
-tags = ["${pipe_tag}"]
+tag = "${pipe_tag}"
 instrument = "${instrument}"
 strain = "${strain}"
 date = "${date}"

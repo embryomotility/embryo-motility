@@ -21,7 +21,7 @@ tail -n +2 "$input" | while IFS=, read -r acquisition_dir position scope strain 
     control="${control:-0}"
 
     cat > "$full_data_dir/.pipetags" <<EOF
-tags = ["${pipe_tag}"]
+tag = "${pipe_tag}"
 instrument = "${scope}"
 strain = "${strain}"
 date = "${date}"

@@ -3,7 +3,7 @@
 ## Legacy integration
 
 - [x] Migrate embryo drops in `migrate_old_stageing.py` (renamed file to `legacy_integration/staging_and_discards.py`
-- [ ] Batch summary file test
+- [x] Batch summary file test
 
 ## Processing
 

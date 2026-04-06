@@ -126,7 +126,7 @@ for dir in $acq_dir/pos_*; do
 	cp $pipe_status .
 
 	cat > .pipetags <<EOF
-tags = ["${pipe_tag}"]
+tag = "${pipe_tag}"
 instrument = "${instrument}"
 strain = "${strain}"
 date = "${date}"
