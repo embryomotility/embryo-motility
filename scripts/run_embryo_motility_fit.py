@@ -5,21 +5,17 @@
 traces. For each embryo in fold_stage.csv, bins the trace into per-burst
 means, fits the gamma model, extracts critical time points T1/T2, and
 computes coefficient-of-variation across motion phases. Saves per-embryo
-fit plots and appends fit parameters back to fold_stage.csv.
+fit plots and a model_fit.csv to disk.
 
 Modes
 -----
-run  : Fit all embryos and save results to disk.
-pipe : Pipeline mode with status logging (writes to pipe_status.csv).
+run : Fit all embryos and save results to disk.
 
 Usage
 -----
-    python run_embryo_motility_fit.py -m run  -d <data_dir> [-c <config.ini>] [-t <image_type>]
-    python run_embryo_motility_fit.py -m pipe -d <data_dir> [-c <config.ini>] [-t <image_type>]
-
-Environment
------------
-EMOTILITY_CFG : Path to the default .ini config file (overridden by -c).
+    python run_embryo_motility_fit.py -m run \\
+        -d <data_dir> \\
+        --config <config.ini>
 
 @author: Christopher Brittin
 @email: "cabrittin"+ <at>+ "gmail"+ "."+ "com"
@@ -27,8 +23,8 @@ EMOTILITY_CFG : Path to the default .ini config file (overridden by -c).
 """
 
 import sys
-from pathlib import Path
 import argparse
+import configparser
 from inspect import getmembers, isfunction
 from typing import Optional
 import logging
@@ -37,26 +33,21 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 
-import embryo_motility as em
-from embryo_motility import config_parser
-from embryo_motility.logging import update_pipe, setup_logger
+from embryo_motility import aux
 from embryo_motility.models import gamma
 
 
 def run(
-            config: str,
-            image_type: str,
-            data_dir: str,
-            logger: Optional[logging.Logger] = None,
-            **kwargs) -> None:
-    """Fit gamma motility curves for all embryos using pre-shaped burst arrays.
+        data_dir: str,
+        config: str,
+        logger: Optional[logging.Logger] = None,
+        **kwargs) -> None:
+    """Fit gamma motility curves for all embryos.
 
-    Expects the proportion-pixel-change array to be pre-shaped as
-    ``(N_embryos, N_bursts, N_frames_per_burst)`` so that per-burst mean and
-    std are computed vectorially before the per-embryo loop.  For each embryo
-    not flagged for QC, fits the gamma model over the fold→hatch interval,
-    extracts critical time points T1/T2 and phase-averaged CVs, saves a
-    diagnostic plot, and writes all fit parameters to model_fit.csv.
+    For each embryo not flagged for QC, fits the gamma model over the
+    fold→hatch interval, extracts critical time points T1/T2 and
+    phase-averaged CVs, saves a diagnostic plot, and writes all fit
+    parameters to model_fit.csv.
 
     Output files
     ------------
@@ -64,28 +55,22 @@ def run(
     * ``<data_dir>/processing/model_fit.csv`` — one row per embryo with columns:
       ``embryo_idx``, ``hatch_time``, ``A``, ``alpha``, ``beta``, ``B``,
       ``gamma``, ``T1``, ``T2``, ``cv0``, ``cv1``, ``cv2``, ``fit_flag``.
-
-    Parameters
-    ----------
-    config : str
-        Path to the ``.ini`` config file.
-    image_type : str
-        Section key within the config (e.g. ``'embryo_bf'``).
-    data_dir : str
-        Root data directory.
-    logger : logging.Logger, optional
-        Logger instance; created if not provided.
-    **kwargs
-        Ignored; absorbs extra arguments from ``argparse.Namespace``.
     """
-    cfg = config_parser.config(config, image_type)
-    fparams = config_parser.motility_fit_params(config)
-    period = config_parser.burst_size(cfg) - 1  # P-array frames per burst
-
     if logger is None:
-        logger = setup_logger(data_dir, 'embryo-motility-fit')
+        logger = aux.setup_logging(data_dir, 'embryo-motility-fit')
 
-    proportion_path = em.path_pixel_proportion(data_dir)
+    cfg = configparser.ConfigParser()
+    cfg.read(config)
+    s = cfg['motility_fit']
+    dt          = float(s['minutes_between_bursts'])
+    fold_time   = int(s['fold_time_min'])
+    cpt_thresh  = int(s['cpt_thresh_min'])
+    trange      = list(map(int, s['fit_time_range'].split(',')))
+    plot_trange = list(map(int, s['plot_time_range'].split(',')))
+    burst_size  = int(cfg['embryo_bf']['num_frames_per_burst'])
+    period = burst_size - 1  # P-array frames per burst
+
+    proportion_path = aux.path_pixel_proportion(data_dir)
     logger.info(f'Loading proportion pixel change: {proportion_path}')
     P = np.load(proportion_path)  # (N_embryos, N_bursts, N_frames_per_burst)
 
@@ -93,18 +78,15 @@ def run(
     Pmean = P.mean(axis=2)
     Pstd = P.std(axis=2)
 
-
-    fold_path = em.path_fold_stage(data_dir)
+    fold_path = aux.path_fold_stage(data_dir)
     logger.info(f'Loading fold stage: {fold_path}')
-    df = pd.read_csv(fold_path)  # read-only; results go to model_fit.csv
+    df = pd.read_csv(fold_path)
 
-    hatch_path = em.path_hatch_index(data_dir)
+    hatch_path = aux.path_hatch_index(data_dir)
     logger.info(f'Loading hatch index: {hatch_path}')
     hatch_df = pd.read_csv(hatch_path)
     col = 'corr_hatch_burst_index' if 'corr_hatch_burst_index' in hatch_df.columns else 'hatch_burst_index'
-    hatch_idx = hatch_df[col].to_numpy(dtype=int)  # (N_embryos,) frame index in P
-
-    N = P.shape[1] // period  # number of complete bursts
+    hatch_idx = hatch_df[col].to_numpy(dtype=int)
 
     FIT_COLS = ['embryo_idx', 'hatch_time', 'A', 'alpha', 'beta', 'B', 'gamma',
                 'T1', 'T2', 'cv0', 'cv1', 'cv2', 'fit_flag']
@@ -113,29 +95,24 @@ def run(
 
     for _, row in df.iterrows():
         idx = int(row['embryo_idx'])
-        fdx = int(row[fold_col])   # fold frame index in P
-        hdx = int(hatch_idx[idx])  # hatch frame index in P
+        fdx = int(row[fold_col])
+        hdx = int(hatch_idx[idx])
 
         logger.info(f'Fitting embryo {idx}')
 
         tmean = np.arange(n_burst)
+        pmean = Pmean[idx]
+        pstd  = Pstd[idx]
 
-        # --- per-burst mean / std (vectorised; replaces manual binning loop) ---
-        pmean = Pmean[idx]   # (n_burst,)
-        pstd  = Pstd[idx]    # (n_burst,)
-
-        # Convert burst indices → real time (minutes)
-        # Mid-point frame of burst i is i*period + period/2; fdx is in frame units
-        tmean = fparams['dt'] * (tmean - fdx) + fparams['fold_time']
-        hatch_time = fparams['dt'] * (hdx - fdx) + fparams['fold_time']
+        tmean = dt * (tmean - fdx) + fold_time
+        hatch_time = dt * (hdx - fdx) + fold_time
 
         rec = {c: 0.0 for c in FIT_COLS}
         rec['embryo_idx'] = idx
         rec['hatch_time'] = hatch_time
 
-        # Select fitting window: fold_time → min(hatch_time, trange upper bound)
-        tmin_candidates = np.where(tmean >= fparams['fold_time'])[0]
-        tmax_candidates = np.where(tmean < min(hatch_time, fparams['trange'][1]))[0]
+        tmin_candidates = np.where(tmean >= fold_time)[0]
+        tmax_candidates = np.where(tmean < min(hatch_time, trange[1]))[0]
         if len(tmin_candidates) == 0 or len(tmax_candidates) == 0:
             logger.warning(f'Embryo {idx}: no valid fitting window, skipping')
             rec['fit_flag'] = 1
@@ -155,20 +132,17 @@ def run(
         except ValueError:
             thatch = len(tmean)
 
-        # Coefficient of variation (computed on un-shifted pmean)
         pcv = pstd / np.maximum(pmean, 1e-10)
 
-        # Baseline-subtract the fit window
         p = pmean[tmin:tmax]
         pmean = pmean - p.min()
         p = p - p.min()
         tfit = tmean[tmin:tmax]
 
-        # --- fit gamma model ---
         params = gamma.motion_fit_params(p, time=tfit)
         pfit   = gamma.motion_fit(tfit, params)
         cpt    = gamma.motion_critical_points(tfit, params)
-        cpt    = cpt[cpt > fparams['cpt_thresh']]
+        cpt    = cpt[cpt > cpt_thresh]
 
         rec['A']     = params[0]
         rec['alpha'] = params[1]
@@ -194,7 +168,6 @@ def run(
 
         rows.append(rec)
 
-        # --- diagnostic plot ---
         fig, _ax = plt.subplots(2, 1, figsize=(10, 10))
         ax = np.ravel(_ax)
 
@@ -206,7 +179,7 @@ def run(
         ax[0].text(0.6, 0.9, txt, size=12, transform=ax[0].transAxes)
         txt = r'$T_1$=%1.1f  $T_2$=%1.1f' % (rec['T1'], rec['T2'])
         ax[0].text(0.6, 0.8, txt, size=12, transform=ax[0].transAxes)
-        ax[0].set_xlim(fparams['plot_trange'])
+        ax[0].set_xlim(plot_trange)
         ax[0].set_ylim([0, 1])
         ax[0].set_xlabel('time (min)', fontsize=12)
         ax[0].set_ylabel('motility (a.u.)', fontsize=12)
@@ -214,86 +187,41 @@ def run(
         ax[1].plot(tmean, pcv, 'bo')
         for cdx in cpt:
             ax[1].axvline(cdx, color='k', linestyle='--', alpha=0.5)
-        ax[1].set_xlim(fparams['plot_trange'])
+        ax[1].set_xlim(plot_trange)
         ax[1].set_ylim([0, 1])
         ax[1].set_xlabel('time (min)', fontsize=12)
         ax[1].set_ylabel('coefficient of variation', fontsize=12)
-        
-        fout = em.path_plot_motility_fit(idx,data_dir)
+
+        fout = aux.path_plot_motility_fit(idx, data_dir)
         plt.savefig(fout)
         logger.info(f'Saved plot: {fout}')
         plt.close()
 
-    fit_path = em.path_model_fit(data_dir)
-    fit_path.parent.mkdir(parents=True, exist_ok=True)
+    fit_path = aux.path_model_fit(data_dir)
     pd.DataFrame(rows, columns=FIT_COLS).round(3).to_csv(fit_path, index=False)
     logger.info(f'Saved fit parameters to: {fit_path}')
 
 
-def pipe(
-        config: str,
-        image_type: str,
-        data_dir: str,
-        pipe_status: str,
-        pipe_tag: str,
-        **kwargs) -> None:
-
-    assert pipe_status is not None, "Path to pipe status is not specified, use --pipe_status"
-    assert pipe_tag is not None, "Pipe tag is not specified, use --pipe_tag"
-
-    logger = setup_logger(data_dir, 'embryo-motility-fit')
-    logger.info("Initiating...")
-    run(config, image_type, data_dir, logger=logger)
-    update_pipe(pipe_status, pipe_tag, 'completed', 1)
-    logger.info("Completed.")
-
-
 if __name__ == "__main__":
-    MODES = {name: obj for name, obj in getmembers(sys.modules[__name__]) if isfunction(obj)}
+    MODES = {name: obj for name, obj in getmembers(sys.modules[__name__], isfunction) if not name.startswith('_')}
 
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
 
     parser.add_argument('-m', '--mode',
-                        action='store',
                         choices=list(MODES.keys()),
                         required=True,
                         help='Function call')
 
-    parser.add_argument('-c', '--config',
-                        dest='config',
-                        action='store',
-                        default=em.EMOTILITY_CFG,
-                        required=False,
-                        help='Path to .ini config file')
-
-    parser.add_argument('-t', '--image_type',
-                        dest='image_type',
-                        action='store',
-                        default='embryo_bf',
-                        required=False,
-                        help='Imaging type')
-
-    parser.add_argument('-d', '--dir',
+    parser.add_argument('-d', '--data_dir',
                         dest='data_dir',
-                        action='store',
-                        default=None,
                         required=True,
-                        help='Data directory')
+                        help='Data directory (outputs written here)')
 
-    parser.add_argument('--pipe_status',
-                        dest='pipe_status',
-                        action='store',
-                        default=None,
-                        required=False,
-                        help='Path to pipe status file.')
-
-    parser.add_argument('--pipe_tag',
-                        dest='pipe_tag',
-                        action='store',
-                        default=None,
-                        required=False,
-                        help='Pipe tag')
+    parser.add_argument('--config',
+                        dest='config',
+                        required=True,
+                        help='Path to .ini config file')
 
     args = parser.parse_args()
     MODES[args.mode](**vars(args))
