@@ -349,3 +349,39 @@ Place priors on T1 and T2 directly, sample the posterior with MCMC. This handles
 #### Expected gain
 
 By making T2 an explicit parameter, the fit optimizer directly minimizes uncertainty about T2 rather than finding it as a byproduct of a global smooth fit. The shallow tail that makes T2 hard to locate as a derivative feature becomes a direct constraint on the decay segment fit. Conservative expectation: T2 CI narrows by 30–50% on existing 5-minute data, with further improvement at 2-minute resolution.
+
+---
+
+## Imaging throughput: 10-min sampling for combined BF + calcium experiments
+
+**Date:** 2026-04-10
+**Data:** `scope_0/vc2010/20250512`, N=18 embryos (successful fits at both resolutions)
+
+### Experimental context
+
+Each stage position is imaged for 1 minute before moving to the next. At 5-min intervals, this limits the rotation to 4 positions. The goal is to increase throughput for combined bright-field (BF) + calcium imaging experiments, where calcium activity is being characterized relative to the T1/T2 transition points.
+
+### Question
+
+Does going to 10-min sampling (up to 8–10 stage positions) meaningfully degrade T1/T2 localization for the purpose of classifying calcium imaging time points as before or after T2?
+
+### Subsampling analysis results (`scope_0/vc2010/20250512`, N=18)
+
+| | Mean shift (10 min − 5 min) | SD | Range |
+|---|---|---|---|
+| ΔT1 | +2.2 min | 3.5 min | −5 to +10 min |
+| ΔT2 | +1.7 min | 10 min | −15 to +30 min |
+
+Neither shift is systematically biased. T1 is essentially unchanged. T2 acquires ~10 min additional SD.
+
+### Why sampling rate is not the limiting factor
+
+Calcium time points are scheduled based on the population mean T2. Individual embryos vary in T2 by ~27 min SD (125 min range). This biological variability already dominates the misclassification risk — some embryos will have their calcium points on the wrong side of T2 regardless of sampling rate. Going from 5-min to 10-min sampling adds only ~3 min additional SD to T2 uncertainty, negligible against 27 min of biological spread.
+
+### Recommended design
+
+- **8 stage positions** × 1 min/position = 8 min rotation
+- **10-min sampling interval**, leaving ~2 min for stage movements and ~1 min net buffer to keep the scheduler on track
+- **7 experimental embryos** (BF + calcium) + **1 BF-only control** (no fluorescence exposure) per run
+
+This roughly doubles experimental throughput (7 vs. ~3–4 embryos per run). More embryos per run is the correct lever for compensating for the classification noise that biological T2 variability introduces — and that noise exists at any sampling rate.
