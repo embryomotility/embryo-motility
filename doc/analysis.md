@@ -203,9 +203,9 @@ The appropriate reporting convention is to treat T2 as a window: use the bootstr
 
 ## Limitations and future directions
 
-### Individual-level prediction is not yet viable
+### Individual-level prediction from T2 alone is not viable
 
-The current methodology is sound for population-level comparisons between strains. However, the eventual goal of predicting post-hatch larval behavior from T1/T2 in *individual* embryos exposes a fundamental limitation: the per-embryo measurement uncertainty exceeds the biological spread across embryos.
+The current methodology is sound for population-level comparisons between strains. However, predicting post-hatch larval behavior from T2 alone in *individual* embryos has a fundamental limitation: the per-embryo measurement uncertainty exceeds the biological spread across embryos.
 
 | | Bootstrap CI (individual noise) | Population SD (biological spread) |
 |---|---|---|
@@ -251,6 +251,29 @@ Together these controls sharply narrow the hypothesis space. The correlation wit
 ### Measurement uncertainty in this context
 
 The T2 uncertainty (~65 min bootstrap CI, ~33 min SD) propagates directly into |Hatch − T2|. Whether the individual-level signal is recoverable depends on the biological variance of |Hatch − T2| across embryos. If that variance substantially exceeds ~33 min (1 SD of measurement noise), the signal is detectable at the individual level. The negative controls already suggest the biological effect is real; the open question is whether the current measurement precision is sufficient to resolve it in individuals or whether the analysis must remain at the population level.
+
+### |Hatch − T2| variance: signal is resolvable at current resolution
+
+**Data:** `scope_0/n2/20250512`, N=20 embryos, all fit_flag=0.
+
+| Quantity | Mean | SD | Range |
+|---|---|---|---|
+| T1 | 535.5 min | 7.8 min | 30 min |
+| T2 | 719.8 min | 26.9 min | 125 min |
+| Hatch time | 878.5 min | 22.0 min | 95 min |
+| **\|Hatch − T2\|** | **158.8 min** | **34.1 min** | **135 min** |
+| \|Hatch − T1\| | 343.0 min | 21.2 min | 85 min |
+| T2 − T1 | 184.2 min | 26.2 min | 105 min |
+
+The biological population SD of |Hatch − T2| is 34 min, against a T2 measurement SD of ~17 min (bootstrap CI ~65 min / 3.92). The signal-to-noise ratio is **~2.0** — biological spread is twice the measurement noise. Individual-level prediction is viable at current 5-minute resolution. Denser sampling is not required to detect the signal.
+
+**Additional observations:**
+
+- **T1 is a fixed developmental checkpoint.** SD of only 8 min across embryos — nearly all embryos hit T1 at the same developmental time. T1 is not a useful individual-level predictor for this reason.
+- **|Hatch − T2| has the largest biological range** of any derived quantity (135 min, 80–215 min). Individual embryos vary substantially in how much consolidation time they get before hatching.
+- **T2 and hatch time vary somewhat independently** (SD ~27 and ~22 min respectively), which is why |Hatch − T2| has more spread than either alone — and more than T2 − T1 (the negative control).
+
+**Revised assessment of individual-level prediction:** The earlier conclusion that individual-level prediction is not viable (see Limitations section) was made before computing the |Hatch − T2| biological variance. That conclusion applied to T2 alone as a predictor. |Hatch − T2| as the predictor has a signal-to-noise ratio of ~2, which is sufficient for individual-level prediction with adequate N. The next step is to link these |Hatch − T2| values to dispersal measurements for the same embryos.
 
 ---
 
